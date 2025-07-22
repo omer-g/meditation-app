@@ -7,7 +7,7 @@ export default function Website() {
       <Stack gap="md">
         <Title order={1} ta="center">
           Meditation Gong
-        </Title>        
+        </Title>
         <Center>
           <Anchor
             href="https://meditation-gong.onrender.com/"
@@ -27,13 +27,14 @@ export default function Website() {
         </Center>
         {/* <Space m="xs" /> */}
         <Text>
-          An <Anchor href='https://meditation-gong.onrender.com/' target='_blank' rel="noopener noreferrer">app</Anchor> that plays a gong sound
+          Meditation Gong is an app that plays a gong sound
           at the beginning and end of a chosen time interval. Intended primarily for seated or walking
           meditation.
         </Text>
         <Text>
-          The app is also available as a <Anchor href='https://github.com/omer-g/meditation-app/releases/latest'>phone app</Anchor> for Android. This version is
-          fully offline and can be used when internet is unavailable or in airplane mode.
+          The app is available as a <Anchor href='https://meditation-gong.onrender.com/' target='_blank' rel="noopener noreferrer">web app</Anchor> or
+          as an Android native <Anchor href='https://github.com/omer-g/meditation-app/releases/latest'>phone app</Anchor>. The latter is
+          fully offline and can be used without internet or in airplane mode.
         </Text>
         <Title order={5}>Usage</Title>
         <AccentList>
@@ -44,15 +45,15 @@ export default function Website() {
         <AccentList>
           <List.Item>Pressing the round button again stops the timer</List.Item>
           <List.Item>
-            Clicking outside the round button toggles a progress bar
+            Clicking anywhere outside the button toggles a progress bar
           </List.Item>
           <List.Item>
             Playing music on phone during a session will stop the timer
-          </List.Item>     
+          </List.Item>
         </AccentList>
         <Title order={5}>Code</Title>
         <AccentList>
-          <List.Item>The source code is available on <Anchor href="https://github.com/omer-g/meditation-app">Github</Anchor> under MIT license</List.Item>
+          <List.Item>The source code is available on <Anchor href="https://github.com/omer-g/meditation-app">GitHub</Anchor> under MIT license</List.Item>
         </AccentList>
       </Stack>
     </Container>

@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://meditation-gong.onrender.com/sitemap.xml

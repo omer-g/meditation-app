@@ -8,9 +8,11 @@
 </p>
 <br />
 
-An [app](https://meditation-gong.onrender.com/) that plays a gong sound at the beginning and end of a chosen time interval. Intended primarily for seated or walking meditation.
+[Meditation Gong](https://meditation-gong.onrender.com/) is an app that plays a gong sound at the beginning and end of a chosen time interval.  
+Intended primarily for seated or walking meditation.
 
-The app is also available as a [phone app](https://github.com/omer-g/meditation-app/releases/latest) for Android. This version is fully offline and can be used when internet is unavailable or in airplane mode.
+The app is available as a [web app](https://meditation-gong.onrender.com/) or as an Android native [phone app](https://github.com/omer-g/meditation-app/releases/latest).  
+The latter is fully offline and can be used without internet or in airplane mode.
 
 ## Usage
 
@@ -23,7 +25,7 @@ The app is also available as a [phone app](https://github.com/omer-g/meditation-
 - Clicking outside the round button toggles a progress bar
 - Playing music on phone will stop the timer
 
-## License
+## Code
 
 The code is published under MIT license.
 
