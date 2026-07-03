@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <!-- Debug-only overrides: distinguishes the dev/live-reload build from the
+         real release app on the home screen. Release build uses main/res values. -->
+    <string name="app_name">Meditation Dev</string>
+    <string name="title_activity_main">Meditation Dev</string>
+</resources>

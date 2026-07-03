@@ -1,5 +1,10 @@
-android
 files
+context
+
+# Signing keystores — NEVER commit these (private keys / Play Store signing)
+*.jks
+*.keystore
+android/keystore.properties
 
 # Logs
 logs
