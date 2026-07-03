@@ -11,6 +11,9 @@ importers:
       '@capacitor/android':
         specifier: ^7.4.0
         version: 7.4.0(@capacitor/core@7.4.0)
+      '@capacitor/app':
+        specifier: ^7.0.2
+        version: 7.0.2(@capacitor/core@7.4.0)
       '@capacitor/cli':
         specifier: ^7.4.0
         version: 7.4.0
@@ -175,6 +178,11 @@ packages:
     resolution: {integrity: sha512-HVCQsnUobviGt/MR5qCfXsfkSyZ5gjJVW6Jbn0CI5NHhsvUkBtazGjaMjdt5JueIz1pfKXpiuZc/njfRHwjx6Q==}
     peerDependencies:
       '@capacitor/core': ^7.4.0
+
+  '@capacitor/app@7.0.2':
+    resolution: {integrity: sha512-kRWBF6Wc6OQxhL+N6rsegyfJY37Lj9/VJhtrmgmH+y+rdxQLQwUOpMyxXStym7cF+QzGeVpItyVxyUT9fE5ByQ==}
+    peerDependencies:
+      '@capacitor/core': '>=7.0.0'
 
   '@capacitor/cli@7.4.0':
     resolution: {integrity: sha512-RXmsW067r9sz7K1qtXGNB12w2aJtt86J3Jc4vOvmvpA+GyVYkVY1UhAMRnuVrXHjGZEVlwBORHunwrmv30HoZg==}
@@ -2459,6 +2467,10 @@ snapshots:
       '@babel/helper-validator-identifier': 7.27.1
 
   '@capacitor/android@7.4.0(@capacitor/core@7.4.0)':
+    dependencies:
+      '@capacitor/core': 7.4.0
+
+  '@capacitor/app@7.0.2(@capacitor/core@7.4.0)':
     dependencies:
       '@capacitor/core': 7.4.0
 

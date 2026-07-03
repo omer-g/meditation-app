@@ -10,6 +10,9 @@ import {
   clearPauseMark,
   markSessionEnded,
 } from "@/utils/session";
+import { isNative, scheduleGong, cancelGong, getGongDurationMs } from "@/utils/androidGong";
+
+const PROGRESS_TICK_MS = 250;
 
 export const ActionButton = () => {
   const duration = useAppStore((s) => s.duration);
@@ -21,16 +24,7 @@ export const ActionButton = () => {
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
-  const playAudio = (minutes: number) => {
-    if (audioRef.current) {
-      audioRef.current.src = `/audio/timer-${minutes}-min.mp3`;
-      audioRef.current.play()
-        .then(() => setIsPlaying(true))
-        .catch(() => setIsPlaying(false));
-    }
-  };
-
-  const stopAudio = () => {
+  const resetPlaybackState = () => {
     const audio = audioRef.current;
     if (audio) {
       const prevSrc = audio.src;
@@ -41,6 +35,51 @@ export const ActionButton = () => {
     }
     useAppStore.getState().resetSession();
     useAppStore.getState().stopPauseTimer();
+  };
+
+  const stopAudio = () => {
+    resetPlaybackState();
+    cancelGong();
+  };
+
+  const playNative = async (minutes: number) => {
+    const startAt = Date.now();
+    const endAt = await scheduleGong(minutes);
+    if (endAt === null) return;
+
+    if (audioRef.current) {
+      audioRef.current.src = `/audio/start.wav`;
+      audioRef.current.play().catch(() => {});
+    }
+    setIsPlaying(true);
+
+    const gongDurationMs = await getGongDurationMs();
+    const visualEndAt = endAt + gongDurationMs;
+
+    // Note: we intentionally do NOT call markSessionEnded() here. On native the
+    // gong keeps playing for the full gong tail after `endAt`, so a "session
+    // ended" marker set at `endAt` would make resetSessionIfStale() cancel the
+    // gong the moment the app resumes mid-playback (e.g. tapping the lock-screen
+    // notification). Native staleness is covered by isGongFullyFinished(), which
+    // uses the full `endAt + gongDurationMs` span. The marker is web-only.
+    const intervalId = setInterval(() => {
+      const now = Date.now();
+      if (now >= visualEndAt) {
+        resetPlaybackState();
+        return;
+      }
+      setProgress(Math.min(((now - startAt) / (visualEndAt - startAt)) * 100, 100));
+    }, PROGRESS_TICK_MS);
+    useAppStore.getState().startProgressInterval(intervalId);
+  };
+
+  const playWeb = (minutes: number) => {
+    if (audioRef.current) {
+      audioRef.current.src = `/audio/timer-${minutes}-min.mp3`;
+      audioRef.current.play()
+        .then(() => setIsPlaying(true))
+        .catch(() => setIsPlaying(false));
+    }
   };
 
   const handlePauseStart = () => {
@@ -85,7 +124,11 @@ export const ActionButton = () => {
         variant="filled"
         onClick={() => {
           if (!isPlaying) {
-            playAudio(duration);
+            if (isNative()) {
+              playNative(duration);
+            } else {
+              playWeb(duration);
+            }
           } else {
             stopAudio();
           }
@@ -100,12 +143,22 @@ export const ActionButton = () => {
       <audio
         ref={audioRef}
         onEnded={async () => {
+          if (isNative()) return;
           await markSessionEnded();
           stopAudio();
         }}
-        onPause={handlePauseStart}
-        onPlay={handleResumeOrStart}
-        onTimeUpdate={handleTimeUpdate}
+        onPause={() => {
+          if (isNative()) return;
+          handlePauseStart();
+        }}
+        onPlay={() => {
+          if (isNative()) return;
+          handleResumeOrStart();
+        }}
+        onTimeUpdate={() => {
+          if (isNative()) return;
+          handleTimeUpdate();
+        }}
       />
     </>
   );
