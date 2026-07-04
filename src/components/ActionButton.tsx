@@ -66,10 +66,16 @@ export const ActionButton = () => {
   // The target (startAt/visualEndAt) lives in refs so native gong-state events
   // can re-anchor it: if a call delays the gong, the bar holds (heldRef) until
   // native reports the real start time, then the loop resumes toward the new end.
+  //
+  // NB: do NOT reset heldRef here. If a call is already active when the user taps
+  // play, native requests focus, gets DELAYED, and emits gongWaitStarted (setting
+  // heldRef=true) BEFORE this runs — because playNative awaits scheduleGong first.
+  // Clearing heldRef here would clobber that freeze and the bar would climb during
+  // the call. Callers reset heldRef=false up front (before native can emit), so it
+  // is already correct by the time we get here.
   const startProgressLoop = (startAt: number, visualEndAt: number) => {
     startAtRef.current = startAt;
     visualEndAtRef.current = visualEndAt;
-    heldRef.current = false;
     setIsPlaying(true);
     const intervalId = setInterval(() => {
       if (heldRef.current) return; // gong is waiting on a call; freeze the bar
@@ -85,22 +91,19 @@ export const ActionButton = () => {
   };
 
   const playNative = async (minutes: number) => {
+    // Clear any stale hold BEFORE scheduling: scheduleGong starts the native
+    // session, which — if a call is already active — emits gongWaitStarted and
+    // sets heldRef=true. Resetting here (not in startProgressLoop) means that
+    // freeze survives, so the bar holds instead of climbing during the call.
+    heldRef.current = false;
     const endAt = await scheduleGong(minutes);
     if (endAt === null) return;
 
-    if (audioRef.current) {
-      const audio = audioRef.current;
-      // Restart the start chime from a clean state. resetPlaybackState() leaves
-      // this element primed with start.wav buffered at position 0; re-assigning
-      // the same src does not reliably rewind, so without an explicit reload a
-      // few ms of the previously-buffered chime leak out before the new play.
-      // load() runs the media element's reset algorithm (rewinds to 0, discards
-      // the old buffered decode) deterministically, independent of seek timing.
-      audio.pause();
-      audio.src = `/audio/start.wav`;
-      audio.load();
-      audio.play().catch(() => {});
-    }
+    // The opening gong now plays natively (through the same route-respecting,
+    // call-interruptible focus path as the closing gong), so we no longer play
+    // start.wav via <audio> here. If a call delays the opening gong, native
+    // pushes the closing alarm + persisted end and emits the new endAt, which
+    // the gongWaitEnded handler below folds into the progress bar.
     setIsPlaying(true);
 
     // Note: we intentionally do NOT call markSessionEnded() here. On native the
@@ -149,6 +152,10 @@ export const ActionButton = () => {
       return;
     }
 
+    // A restored session isn't mid-wait (the wait state is transient native
+    // state, not persisted), so start the bar unheld. startProgressLoop no
+    // longer resets this itself — see the note there.
+    heldRef.current = false;
     const startAt = (await getSessionStartAt()) ?? now;
     startProgressLoop(startAt, visualEndAt);
   };
@@ -171,8 +178,15 @@ export const ActionButton = () => {
 
     const waitEndedPromise = GongAlarm.addListener("gongWaitEnded", async (data) => {
       heldRef.current = false;
-      if (data.startedAt > 0) {
-        // Gong is finally playing — re-anchor the bar to its real start time.
+      if (data.endAt && data.endAt > 0) {
+        // Opening gong resumed after a call. Native pushed the whole session end
+        // to data.endAt; shift the bar's visual end to match (endAt + closing
+        // gong tail). elapsed and total both grew by the same delay, so the bar
+        // continues from where it froze — no jump.
+        const gongDurationMs = await getGongDurationMs();
+        visualEndAtRef.current = data.endAt + gongDurationMs;
+      } else if (data.startedAt > 0) {
+        // Closing gong is finally playing — re-anchor the bar to its real start.
         const gongDurationMs = await getGongDurationMs();
         visualEndAtRef.current = data.startedAt + gongDurationMs;
       } else {

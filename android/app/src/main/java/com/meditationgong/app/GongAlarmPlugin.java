@@ -48,6 +48,14 @@ public class GongAlarmPlugin extends Plugin {
         }
     }
 
+    /** Forward a gong-state transition carrying two numeric payloads. */
+    static void emitGongEvent(String event, String k1, long v1, String k2, long v2) {
+        GongAlarmPlugin plugin = instance;
+        if (plugin != null) {
+            plugin.notifyListeners(event, new JSObject().put(k1, v1).put(k2, v2));
+        }
+    }
+
     @PluginMethod
     public void schedule(PluginCall call) {
         Long endAt = call.getLong("endAt");
@@ -60,6 +68,9 @@ public class GongAlarmPlugin extends Plugin {
 
         Intent startIntent = new Intent(context, GongPlaybackService.class);
         startIntent.setAction(GongPlaybackService.ACTION_START_SESSION);
+        // Pass the nominal end so the service can push it natively if a call
+        // delays the opening gong (JS may be dead during the call).
+        startIntent.putExtra(GongPlaybackService.EXTRA_END_AT, endAt.longValue());
         GongPlaybackService.startService(context, startIntent);
 
         AlarmManager alarmManager = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);

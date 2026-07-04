@@ -29,6 +29,16 @@ public class GongPlaybackService extends Service {
     public static final String ACTION_PLAY_GONG = "com.meditationgong.app.action.PLAY_GONG";
     public static final String ACTION_END_SESSION = "com.meditationgong.app.action.END_SESSION";
 
+    // The exact end-of-session time (RTC millis), passed in on ACTION_START_SESSION.
+    // Needed natively so an opening-gong delay can push the closing alarm + the
+    // persisted end without a JS round-trip (JS may be dead during a call).
+    public static final String EXTRA_END_AT = "com.meditationgong.app.extra.END_AT";
+
+    // Which gong a playback cycle is handling. The focus/play/pause/resume
+    // machinery is identical for both; only completion and the delay-push differ.
+    private static final int GONG_OPENING = 0;
+    private static final int GONG_CLOSING = 1;
+
     // Gong-state events forwarded to JS — fired ONLY on the irregular (delayed)
     // path. The normal gong plays exactly at endAt, which the web already knows,
     // so it needs no signal. A wait is the only thing that shifts the timeline.
@@ -93,6 +103,21 @@ public class GongPlaybackService extends Service {
     private boolean playbackStarted = false;
     private boolean waitingForFocus = false;
     private boolean pausedForFocus = false;
+
+    // Which gong the current focus/playback cycle is handling (GONG_OPENING or
+    // GONG_CLOSING). Set before requesting focus; read by the completion and
+    // delay-push logic, which is the only place the two gongs diverge.
+    private int activeGong = GONG_CLOSING;
+
+    // The nominal closing time (RTC millis) for this session, from ACTION_START_SESSION.
+    // The opening-gong push moves both this-derived alarm and the persisted end.
+    private long sessionEndAt = 0;
+
+    // Wall-clock instant the opening-gong wait began (focus DELAYED or paused),
+    // so on resume we can push the closing alarm + persisted end by the elapsed
+    // delay. 0 = not currently waiting. Only meaningful while activeGong == OPENING.
+    private long openingWaitStartedAt = 0;
+
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable playbackSafetyTimeout = this::endSession;
     private final Runnable graceTimeout = this::onGraceTimeout;
@@ -130,16 +155,21 @@ public class GongPlaybackService extends Service {
         ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification(), foregroundServiceType());
 
         if (ACTION_PLAY_GONG.equals(action)) {
-            playGong();
+            playGong(GONG_CLOSING);
         } else if (ACTION_END_SESSION.equals(action)) {
             endSession();
+        } else if (ACTION_START_SESSION.equals(action)) {
+            // Remember the nominal end so an opening-gong delay can push it. Then
+            // play the opening gong through the same focus path as the closing one.
+            sessionEndAt = intent.getLongExtra(EXTRA_END_AT, 0);
+            playGong(GONG_OPENING);
         }
-        // ACTION_START_SESSION: notification is already shown above, nothing else to do yet.
 
         return START_NOT_STICKY;
     }
 
-    private void playGong() {
+    private void playGong(int gong) {
+        activeGong = gong;
         PowerManager powerManager = (PowerManager) getSystemService(POWER_SERVICE);
         wakeLock = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "meditationgong:gong-playback");
         // Cover both the grace wait and the playback that follows it.
@@ -153,6 +183,7 @@ public class GongPlaybackService extends Service {
             // window so a long call doesn't leave the service hanging. Tell the
             // web to hold the progress bar — the gong's end time is now unknown.
             waitingForFocus = true;
+            if (activeGong == GONG_OPENING) openingWaitStartedAt = System.currentTimeMillis();
             GongAlarmPlugin.emitGongEvent(EVENT_WAIT_STARTED);
             handler.postDelayed(graceTimeout, GONG_GRACE_TIMEOUT_MS);
         } else {
@@ -164,39 +195,181 @@ public class GongPlaybackService extends Service {
     }
 
     private void onGraceTimeout() {
-        // The call never ended within the grace window; give up on the gong.
-        // Tell the web the wait ended without playing so it ends the session.
-        GongAlarmPlugin.emitGongEvent(EVENT_WAIT_ENDED, "startedAt", 0);
+        // The call outlasted the grace window (e.g. an answered call / a real
+        // conversation) — treat the session as forfeited and end it cleanly.
+        forfeitSession();
+    }
+
+    // End the session cleanly when a gong can't be delivered because of a call:
+    // the grace window elapsed, OR the player errored while parked in a call-wait.
+    // Symmetric with the swipe-away teardown (onTaskRemoved): tell JS the wait
+    // ended without a gong (startedAt:0 -> resetPlaybackState), and for the opening
+    // gong cancel the still-armed closing alarm + clear the persisted end so no
+    // phantom closing gong fires into a session the user already left. (For the
+    // closing gong the alarm has already fired and is consumed — nothing to cancel.)
+    private void forfeitSession() {
+        // Note: we don't emit gongWaitEnded here — endSession() below does it via
+        // its waitingForFocus/pausedForFocus guard (those flags are still set),
+        // so JS gets exactly one resetPlaybackState.
+        if (activeGong == GONG_OPENING) {
+            AlarmManager alarmManager = (AlarmManager) getSystemService(ALARM_SERVICE);
+            if (alarmManager != null) {
+                alarmManager.cancel(buildGongPendingIntent(this));
+            }
+            clearPersistedSessionEnd();
+        }
         endSession();
+    }
+
+    // A wait (pre-play DELAYED or mid-play pause) just resolved and we're about to
+    // (re)start. Tell JS to un-freeze and re-anchor. The two gongs re-anchor on
+    // different quantities, so the event payload differs:
+    //  - Opening: the call stole meditation time. Commit the push natively first,
+    //    then send the new pushed `endAt`; JS sets the whole-session visual end to
+    //    endAt + closingGongDuration. (`startedAt:0` marks "not the closing math".)
+    //  - Closing: re-anchor to when this gong (re)starts, so the bar tracks the
+    //    gong tail. startedAt = now - position (resume) or now (fresh play).
+    //    NB: if the resume falls back to reprimeAndResume() (answered call), the
+    //    gong actually restarts from 0, so the bar (anchored to now - position)
+    //    reaches 100% ~position ms before the audio tail ends. Negligible and only
+    //    on that rare fallback; not worth complicating the common-path anchor.
+    private void emitWaitEndedForResume() {
+        if (activeGong == GONG_OPENING) {
+            pushSessionEndByOpeningDelay();
+            GongAlarmPlugin.emitGongEvent(EVENT_WAIT_ENDED, "startedAt", 0, "endAt", sessionEndAt);
+        } else {
+            long position = mediaPlayer != null ? mediaPlayer.getCurrentPosition() : 0;
+            long startedAt = System.currentTimeMillis() - position;
+            GongAlarmPlugin.emitGongEvent(EVENT_WAIT_ENDED, "startedAt", startedAt);
+        }
     }
 
     private void startPlayback() {
         // If this playback is resolving a wait, tell the web the gong is finally
-        // starting so it re-anchors the progress bar to the real start time.
+        // starting so it re-anchors the progress bar to the real start time. For
+        // the opening gong, the pre-play wait also stole meditation time, so push
+        // the closing alarm + persisted end by however long the call lasted.
         if (waitingForFocus) {
             waitingForFocus = false;
-            GongAlarmPlugin.emitGongEvent(EVENT_WAIT_ENDED, "startedAt", System.currentTimeMillis());
+            emitWaitEndedForResume();
         }
         playbackStarted = true;
         handler.postDelayed(playbackSafetyTimeout, PLAYBACK_SAFETY_TIMEOUT_MS);
 
+        int rawResId = activeGong == GONG_OPENING ? R.raw.start_gong : R.raw.end_gong;
         try {
             mediaPlayer = new MediaPlayer();
             mediaPlayer.setAudioAttributes(GONG_AUDIO_ATTRIBUTES);
             mediaPlayer.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK);
-            AssetFileDescriptor afd = getResources().openRawResourceFd(R.raw.end_gong);
+            AssetFileDescriptor afd = getResources().openRawResourceFd(rawResId);
             mediaPlayer.setDataSource(afd.getFileDescriptor(), afd.getStartOffset(), afd.getLength());
             afd.close();
-            mediaPlayer.setOnCompletionListener(mp -> endSession());
+            mediaPlayer.setOnCompletionListener(mp -> onPlaybackComplete());
             mediaPlayer.setOnErrorListener((mp, what, extra) -> {
-                endSession();
+                onPlaybackError();
                 return true;
             });
             mediaPlayer.prepare();
             mediaPlayer.start();
         } catch (Exception e) {
+            onPlaybackError();
+        }
+    }
+
+    // Completion + error are the ONLY places the two gongs diverge. The closing
+    // gong is the end of the session, so it tears everything down. The opening
+    // gong is the *start* — when it finishes (or fails), the meditation body must
+    // proceed: release just the opening player and hand off to the already-armed
+    // closing alarm, leaving the service (notification + wakelock) running.
+    private void onPlaybackComplete() {
+        // A completion delivered while we're parked in a call-wait is not a real
+        // finish — it means the track was torn down under us (e.g. an answered
+        // call). Forfeit cleanly rather than silently proceed to the body.
+        if (waitingForFocus || pausedForFocus) {
+            forfeitSession();
+            return;
+        }
+        if (activeGong == GONG_OPENING) {
+            finishOpeningGong();
+        } else {
             endSession();
         }
+    }
+
+    private void onPlaybackError() {
+        // If we errored while parked in a call-wait (paused mid-gong, or waiting
+        // for delayed focus), do NOT silently proceed — that leaves the session
+        // running toward the closing alarm with the bar climbing but no gong (the
+        // "zombie" state seen when a call is answered and the paused player errors).
+        // A call-time failure is a forfeit: end cleanly, same as a grace timeout.
+        if (waitingForFocus || pausedForFocus) {
+            forfeitSession();
+            return;
+        }
+        if (activeGong == GONG_OPENING) {
+            // A spontaneous opening-chime failure with no call in play: the sit
+            // shouldn't die with it — carry on to the meditation body as if the
+            // opening gong had completed normally.
+            finishOpeningGong();
+        } else {
+            endSession();
+        }
+    }
+
+    // Release the opening-gong player and drop its timeouts, but keep the service,
+    // notification, and wakelock alive for the meditation body. The closing alarm
+    // is already armed (and may have been pushed if a call delayed this gong), so
+    // the session simply continues toward it. Focus is abandoned: the body is
+    // silent and we re-request focus when the closing gong plays, matching the
+    // pre-native behavior where nothing held focus during the sit.
+    private void finishOpeningGong() {
+        handler.removeCallbacks(playbackSafetyTimeout);
+        handler.removeCallbacks(graceTimeout);
+        playbackStarted = false;
+        waitingForFocus = false;
+        pausedForFocus = false;
+        openingWaitStartedAt = 0;
+
+        if (mediaPlayer != null) {
+            try {
+                if (mediaPlayer.isPlaying()) mediaPlayer.stop();
+            } catch (IllegalStateException ignored) {}
+            mediaPlayer.release();
+            mediaPlayer = null;
+        }
+        abandonAudioFocus();
+
+        if (wakeLock != null && wakeLock.isHeld()) {
+            wakeLock.release();
+        }
+        wakeLock = null;
+        // Service keeps running: the "Session in progress" notification stays up
+        // and the closing alarm will restart playback via ACTION_PLAY_GONG.
+    }
+
+    // Push the closing alarm + persisted session-end forward by however long the
+    // opening gong was delayed by a call. Committed natively (not via JS) because
+    // the app may be backgrounded/killed during the call — the foreground service
+    // is the only party guaranteed alive to move these durable facts. JS re-anchors
+    // its display bar from the emitted gongWaitEnded event, or recovers the pushed
+    // end from Preferences on resume if it was killed.
+    private void pushSessionEndByOpeningDelay() {
+        if (openingWaitStartedAt == 0 || sessionEndAt == 0) return;
+        long delta = System.currentTimeMillis() - openingWaitStartedAt;
+        openingWaitStartedAt = 0;
+        if (delta <= 0) return;
+
+        sessionEndAt += delta;
+
+        AlarmManager alarmManager = (AlarmManager) getSystemService(ALARM_SERVICE);
+        if (alarmManager != null) {
+            alarmManager.setExactAndAllowWhileIdle(
+                AlarmManager.RTC_WAKEUP, sessionEndAt, buildGongPendingIntent(this));
+        }
+        // Keep the persisted end in sync so a reopened session restores the pushed
+        // (not the original) end. Mirrors SESSION_END_AT_KEY in androidGong.ts.
+        SharedPreferences prefs = getSharedPreferences("CapacitorStorage", MODE_PRIVATE);
+        prefs.edit().putString("session-end-at", Long.toString(sessionEndAt)).apply();
     }
 
     private void pausePlayback() {
@@ -210,6 +383,7 @@ public class GongPlaybackService extends Service {
             return;
         }
         pausedForFocus = true;
+        if (activeGong == GONG_OPENING) openingWaitStartedAt = System.currentTimeMillis();
         handler.removeCallbacks(playbackSafetyTimeout);
         GongAlarmPlugin.emitGongEvent(EVENT_WAIT_STARTED);
         handler.postDelayed(graceTimeout, GONG_GRACE_TIMEOUT_MS);
@@ -221,21 +395,51 @@ public class GongPlaybackService extends Service {
             return;
         }
         pausedForFocus = false;
-        // Re-anchor the web bar: we resume from the paused position, so the new
-        // visual end is now + (gongDurationMs - position). Reporting
-        // startedAt = now - position makes the web's (startedAt + gongDurationMs)
-        // land exactly there, reusing its normal re-anchor math. Trailing silence
-        // in the gong file counts as remaining time — that's fine.
-        long startedAt = System.currentTimeMillis() - mediaPlayer.getCurrentPosition();
-        GongAlarmPlugin.emitGongEvent(EVENT_WAIT_ENDED, "startedAt", startedAt);
+        emitWaitEndedForResume();
         handler.postDelayed(playbackSafetyTimeout, PLAYBACK_SAFETY_TIMEOUT_MS);
         try {
-            // A focus loss only pauses the MediaPlayer; it does not tear down the
-            // audio track. A bare start() from the paused position resumes audibly
-            // (verified on-device with a mid-gong call). No seek/re-prime needed.
+            // A brief focus loss (declined/ring-out call) only pauses the
+            // MediaPlayer; a bare start() from the paused position resumes audibly
+            // (verified on-device with a mid-gong declined call).
             mediaPlayer.start();
         } catch (IllegalStateException e) {
-            endSession();
+            // An ANSWERED call switches the audio mode (MODE_IN_CALL) and can
+            // invalidate the paused track, so start() throws. Rather than give up
+            // (the old path silently proceeded -> zombie), re-prime the player from
+            // the saved position and try once more. If that also fails it's a true
+            // forfeit — onPlaybackError ends cleanly.
+            if (!reprimeAndResume()) onPlaybackError();
+        }
+    }
+
+    // Rebuild the gong player from scratch after its track was invalidated (e.g.
+    // by an answered call's audio-mode change) and play it from the START. We do
+    // NOT seek back to the paused position: a re-primed player's saved position can
+    // be stale and land in the gong file's trailing silence (resume-into-nothing),
+    // and hearing the whole chime again after an interruption is the nicer result
+    // anyway. Returns true if playback restarted, false if it couldn't (caller then
+    // forfeits cleanly). The bar re-anchors to this fresh start via the startedAt
+    // that emitWaitEndedForResume already reported.
+    private boolean reprimeAndResume() {
+        int rawResId = activeGong == GONG_OPENING ? R.raw.start_gong : R.raw.end_gong;
+        if (mediaPlayer != null) {
+            try { mediaPlayer.release(); } catch (Exception ignored) {}
+            mediaPlayer = null;
+        }
+        try {
+            mediaPlayer = new MediaPlayer();
+            mediaPlayer.setAudioAttributes(GONG_AUDIO_ATTRIBUTES);
+            mediaPlayer.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK);
+            AssetFileDescriptor afd = getResources().openRawResourceFd(rawResId);
+            mediaPlayer.setDataSource(afd.getFileDescriptor(), afd.getStartOffset(), afd.getLength());
+            afd.close();
+            mediaPlayer.setOnCompletionListener(mp -> onPlaybackComplete());
+            mediaPlayer.setOnErrorListener((mp, what, extra) -> { onPlaybackError(); return true; });
+            mediaPlayer.prepare();
+            mediaPlayer.start();
+            return true;
+        } catch (Exception e) {
+            return false;
         }
     }
 
