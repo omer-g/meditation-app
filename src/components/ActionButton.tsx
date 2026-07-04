@@ -1,7 +1,8 @@
 import { useAppStore } from "@/stores/store";
 import { Button } from "@mantine/core";
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { IoPlaySharp } from "react-icons/io5";
+import { App as CapacitorApp } from "@capacitor/app";
 import { useClickOutside } from "@/hooks/useClickOutside";
 
 import {
@@ -10,7 +11,16 @@ import {
   clearPauseMark,
   markSessionEnded,
 } from "@/utils/session";
-import { isNative, scheduleGong, cancelGong, getGongDurationMs } from "@/utils/androidGong";
+import {
+  isNative,
+  scheduleGong,
+  cancelGong,
+  getGongDurationMs,
+  getSessionStartAt,
+  getSessionEndAt,
+  isSessionScheduled,
+  clearSession,
+} from "@/utils/androidGong";
 
 const PROGRESS_TICK_MS = 250;
 
@@ -42,26 +52,11 @@ export const ActionButton = () => {
     cancelGong();
   };
 
-  const playNative = async (minutes: number) => {
-    const startAt = Date.now();
-    const endAt = await scheduleGong(minutes);
-    if (endAt === null) return;
-
-    if (audioRef.current) {
-      audioRef.current.src = `/audio/start.wav`;
-      audioRef.current.play().catch(() => {});
-    }
+  // Drive the playing UI (progress bar climbing to visualEndAt, then reset).
+  // Shared by a fresh tap (playNative) and by restoring a session that was
+  // running when the app was last backgrounded (restoreNativeSession).
+  const startProgressLoop = (startAt: number, visualEndAt: number) => {
     setIsPlaying(true);
-
-    const gongDurationMs = await getGongDurationMs();
-    const visualEndAt = endAt + gongDurationMs;
-
-    // Note: we intentionally do NOT call markSessionEnded() here. On native the
-    // gong keeps playing for the full gong tail after `endAt`, so a "session
-    // ended" marker set at `endAt` would make resetSessionIfStale() cancel the
-    // gong the moment the app resumes mid-playback (e.g. tapping the lock-screen
-    // notification). Native staleness is covered by isGongFullyFinished(), which
-    // uses the full `endAt + gongDurationMs` span. The marker is web-only.
     const intervalId = setInterval(() => {
       const now = Date.now();
       if (now >= visualEndAt) {
@@ -72,6 +67,90 @@ export const ActionButton = () => {
     }, PROGRESS_TICK_MS);
     useAppStore.getState().startProgressInterval(intervalId);
   };
+
+  const playNative = async (minutes: number) => {
+    const endAt = await scheduleGong(minutes);
+    if (endAt === null) return;
+
+    if (audioRef.current) {
+      const audio = audioRef.current;
+      // Restart the start chime from a clean state. resetPlaybackState() leaves
+      // this element primed with start.wav buffered at position 0; re-assigning
+      // the same src does not reliably rewind, so without an explicit reload a
+      // few ms of the previously-buffered chime leak out before the new play.
+      // load() runs the media element's reset algorithm (rewinds to 0, discards
+      // the old buffered decode) deterministically, independent of seek timing.
+      audio.pause();
+      audio.src = `/audio/start.wav`;
+      audio.load();
+      audio.play().catch(() => {});
+    }
+    setIsPlaying(true);
+
+    // Note: we intentionally do NOT call markSessionEnded() here. On native the
+    // gong keeps playing for the full gong tail after `endAt`, so a "session
+    // ended" marker set at `endAt` would make resetSessionIfStale() cancel the
+    // gong the moment the app resumes mid-playback (e.g. tapping the lock-screen
+    // notification). Native staleness is covered by isGongFullyFinished(), which
+    // uses the full `endAt + gongDurationMs` span. The marker is web-only.
+    try {
+      const gongDurationMs = await getGongDurationMs();
+      const startAt = (await getSessionStartAt()) ?? endAt - minutes * 60 * 1000;
+      startProgressLoop(startAt, endAt + gongDurationMs);
+    } catch {
+      // Duration probe failed (near-impossible: the gong is a bundled resource).
+      // The gong itself is already scheduled natively and will still ring; we
+      // just skip the progress bar rather than leaving the UI stuck "playing".
+      setIsPlaying(true);
+    }
+  };
+
+  // If the app was killed by the OS mid-session (memory/Doze) and reopened,
+  // the native alarm + service are still live but the JS state was reset to
+  // idle. Rebuild the playing UI from the persisted session so the user sees
+  // the running progress bar again instead of an idle play button. (A session
+  // the user swiped away has its markers cleared natively, so nothing to
+  // restore; a fully-finished session is handled by resetSessionIfStale.)
+  const restoreNativeSession = async () => {
+    if (!isNative()) return;
+    if (useAppStore.getState().isPlaying) return;
+
+    const endAt = await getSessionEndAt();
+    if (endAt === null) return;
+
+    const gongDurationMs = await getGongDurationMs();
+    const visualEndAt = endAt + gongDurationMs;
+    const now = Date.now();
+    if (now >= visualEndAt) return;
+
+    // Before endAt the alarm should still be registered. If it isn't, the app
+    // was force-stopped (the OS drops alarms but not our persisted markers) —
+    // the session is dead, so clear the stale markers instead of restoring a
+    // progress bar for a gong that will never ring. Once past endAt the alarm
+    // has legitimately fired, so we can't check it; restore optimistically.
+    if (now < endAt && !(await isSessionScheduled())) {
+      await clearSession();
+      return;
+    }
+
+    const startAt = (await getSessionStartAt()) ?? now;
+    startProgressLoop(startAt, visualEndAt);
+  };
+
+  useEffect(() => {
+    if (!isNative()) return;
+
+    restoreNativeSession();
+
+    const listenerPromise = CapacitorApp.addListener("resume", () => {
+      restoreNativeSession();
+    });
+
+    return () => {
+      listenerPromise.then((listener) => listener.remove());
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const playWeb = (minutes: number) => {
     if (audioRef.current) {

@@ -5,7 +5,7 @@ import { App as CapacitorApp } from "@capacitor/app";
 
 import { useAppStore } from "./stores/store";
 import { sessionNeedsReset, hasSessionEnded } from "@/utils/session";
-import { isGongFullyFinished, cancelGong } from "@/utils/androidGong";
+import { isGongFullyFinished, cancelGong, warmGongDurationCache } from "@/utils/androidGong";
 
 import { ActionButton } from "@/components/ActionButton";
 import { DurationSelect } from "@/components/DurationSelect";
@@ -35,6 +35,7 @@ export default function App() {
       const { value } = await Preferences.get({ key: "last-duration" });
       if (value) setDuration(Number(value));
 
+      await warmGongDurationCache();
       await resetSessionIfStale();
 
       setDurationHydrated(true);
