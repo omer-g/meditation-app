@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import { IoPlaySharp } from "react-icons/io5";
 import { App as CapacitorApp } from "@capacitor/app";
 import { useClickOutside } from "@/hooks/useClickOutside";
+import { useWakeLock } from "@/hooks/useWakeLock";
 
 import {
   MAX_PAUSE_MS,
@@ -36,6 +37,10 @@ export const ActionButton = () => {
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
+  // Web-only: keep the screen awake so a backgrounded/screen-off tab isn't
+  // frozen mid-session. No-op on native (which never acquires a lock).
+  const { acquire: acquireWakeLock, release: releaseWakeLock } = useWakeLock();
+
   // The progress loop reads these each tick so native gong-state events (a call
   // delaying the gong) can re-anchor the timeline or hold the bar mid-flight.
   const startAtRef = useRef(0);
@@ -58,6 +63,7 @@ export const ActionButton = () => {
   const stopAudio = () => {
     resetPlaybackState();
     cancelGong();
+    releaseWakeLock();
   };
 
   // Drive the playing UI (progress bar climbing to visualEndAt, then reset).
@@ -219,7 +225,10 @@ export const ActionButton = () => {
     if (audioRef.current) {
       audioRef.current.src = `/audio/timer-${minutes}-min.mp3`;
       audioRef.current.play()
-        .then(() => setIsPlaying(true))
+        .then(() => {
+          setIsPlaying(true);
+          acquireWakeLock();
+        })
         .catch(() => setIsPlaying(false));
     }
   };
