@@ -16,14 +16,20 @@ android {
             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
-//    signingConfigs {
-//        release {
-//            keyAlias System.getenv("KEY_ALIAS")
-//            keyPassword System.getenv("KEY_PASSWORD")
-//            storeFile file(System.getenv("KEYSTORE_PATH"))
-//            storePassword System.getenv("KEYSTORE_PASSWORD")
-//        }
-//    }
+    // Only wire up release signing when a keystore is actually provided via env.
+    // With no KEYSTORE_PATH (dev machines, CI without secrets) the release build
+    // stays cleanly unsigned instead of failing on a null storeFile.
+    def keystorePath = System.getenv("KEYSTORE_PATH")
+    if (keystorePath) {
+        signingConfigs {
+            release {
+                keyAlias System.getenv("KEY_ALIAS")
+                keyPassword System.getenv("KEY_PASSWORD")
+                storeFile file(keystorePath)
+                storePassword System.getenv("KEYSTORE_PASSWORD")
+            }
+        }
+    }
     buildTypes {
         debug {
             // Install the dev/live-reload build as a separate app so it never
@@ -33,7 +39,9 @@ android {
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
-//            signingConfig signingConfigs.release
+            if (keystorePath) {
+                signingConfig signingConfigs.release
+            }
         }
     }
 }

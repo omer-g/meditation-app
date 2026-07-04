@@ -1,12 +1,18 @@
 package com.meditationgong.app;
 
+import android.app.AlarmManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.res.AssetFileDescriptor;
 import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
+import android.media.AudioManager;
 import android.media.MediaPlayer;
 import android.os.Build;
 import android.os.Handler;
@@ -25,12 +31,68 @@ public class GongPlaybackService extends Service {
 
     private static final String CHANNEL_ID = "meditation-session";
     private static final int NOTIFICATION_ID = 2;
+    private static final int ALARM_REQUEST_CODE = 1001;
     private static final long PLAYBACK_SAFETY_TIMEOUT_MS = 55_000;
+
+    /**
+     * The PendingIntent the exact alarm fires to play the gong. Built here so the
+     * plugin (which schedules/cancels the alarm) and this service (which cancels
+     * it on swipe-away, see {@link #onTaskRemoved}) share one identical definition
+     * — AlarmManager.cancel() only matches an intent with the same action, request
+     * code, and flags.
+     */
+    static PendingIntent buildGongPendingIntent(Context context) {
+        Intent intent = new Intent(context, GongPlaybackService.class);
+        intent.setAction(ACTION_PLAY_GONG);
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
+        return PendingIntent.getForegroundService(context, ALARM_REQUEST_CODE, intent, flags);
+    }
+
+    /**
+     * True if the gong alarm is currently registered. FLAG_NO_CREATE returns null
+     * when no matching PendingIntent exists — which is the case after a force-stop
+     * (the OS drops the app's alarms). Note this only distinguishes force-stop from
+     * a live session BEFORE the alarm fires; once it fires the one-shot alarm is
+     * consumed, so callers must not rely on this during the gong tail.
+     */
+    static boolean isGongAlarmScheduled(Context context) {
+        Intent intent = new Intent(context, GongPlaybackService.class);
+        intent.setAction(ACTION_PLAY_GONG);
+        int flags = PendingIntent.FLAG_NO_CREATE | PendingIntent.FLAG_IMMUTABLE;
+        return PendingIntent.getForegroundService(context, ALARM_REQUEST_CODE, intent, flags) != null;
+    }
+
+    /** Start this foreground service, using the API-appropriate entry point. */
+    static void startService(Context context, Intent intent) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            context.startForegroundService(intent);
+        } else {
+            context.startService(intent);
+        }
+    }
+
+    private static final AudioAttributes GONG_AUDIO_ATTRIBUTES =
+        new AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+            .build();
 
     private MediaPlayer mediaPlayer;
     private PowerManager.WakeLock wakeLock;
+    private AudioManager audioManager;
+    private AudioFocusRequest audioFocusRequest;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable playbackSafetyTimeout = this::endSession;
+
+    // If we lose focus (a call, an alarm, another media app takes over), stop —
+    // a gong that keeps ringing under a phone call is worse than a missed gong.
+    private final AudioManager.OnAudioFocusChangeListener focusChangeListener =
+        focusChange -> {
+            if (focusChange == AudioManager.AUDIOFOCUS_LOSS
+                || focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
+                endSession();
+            }
+        };
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
@@ -56,15 +118,19 @@ public class GongPlaybackService extends Service {
         handler.postDelayed(playbackSafetyTimeout, PLAYBACK_SAFETY_TIMEOUT_MS);
 
         try {
+            // Take transient audio focus before playing so we co-exist with other
+            // audio (a podcast ducks/pauses and resumes after) instead of playing
+            // on top of it, and so the output route is primed before the first
+            // sample. Playback proceeds even if focus is denied — the gong is the
+            // whole point of the app, so we never suppress it for lack of focus.
+            requestAudioFocus();
+
             mediaPlayer = new MediaPlayer();
-            mediaPlayer.setAudioAttributes(
-                new AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                    .build()
-            );
+            mediaPlayer.setAudioAttributes(GONG_AUDIO_ATTRIBUTES);
             mediaPlayer.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK);
-            mediaPlayer.setDataSource(getResources().openRawResourceFd(R.raw.end_gong));
+            AssetFileDescriptor afd = getResources().openRawResourceFd(R.raw.end_gong);
+            mediaPlayer.setDataSource(afd.getFileDescriptor(), afd.getStartOffset(), afd.getLength());
+            afd.close();
             mediaPlayer.setOnCompletionListener(mp -> endSession());
             mediaPlayer.setOnErrorListener((mp, what, extra) -> {
                 endSession();
@@ -75,6 +141,40 @@ public class GongPlaybackService extends Service {
         } catch (Exception e) {
             endSession();
         }
+    }
+
+    private void requestAudioFocus() {
+        audioManager = (AudioManager) getSystemService(AUDIO_SERVICE);
+        if (audioManager == null) return;
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            audioFocusRequest =
+                new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                    .setAudioAttributes(GONG_AUDIO_ATTRIBUTES)
+                    .setOnAudioFocusChangeListener(focusChangeListener)
+                    .build();
+            audioManager.requestAudioFocus(audioFocusRequest);
+        } else {
+            audioManager.requestAudioFocus(
+                focusChangeListener,
+                AudioManager.STREAM_MUSIC,
+                AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
+            );
+        }
+    }
+
+    private void abandonAudioFocus() {
+        if (audioManager == null) return;
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            if (audioFocusRequest != null) {
+                audioManager.abandonAudioFocusRequest(audioFocusRequest);
+                audioFocusRequest = null;
+            }
+        } else {
+            audioManager.abandonAudioFocus(focusChangeListener);
+        }
+        audioManager = null;
     }
 
     private int foregroundServiceType() {
@@ -93,6 +193,14 @@ public class GongPlaybackService extends Service {
                 NotificationManager.IMPORTANCE_LOW
             );
             channel.setSound(null, null);
+            // Some devices pulse the notification LED on the first post of even a
+            // silent, low-importance ongoing notification (seen right after the
+            // start gong, and again at the end gong). Disable the light at the
+            // channel level, which is where that behavior is controlled. NOTE:
+            // channel settings are immutable once created, so this only takes
+            // effect on a FRESH install (uninstall / clear data), not an update.
+            channel.enableLights(false);
+            channel.setLightColor(0);
             notificationManager.createNotificationChannel(channel);
         }
 
@@ -113,9 +221,26 @@ public class GongPlaybackService extends Service {
             .setOngoing(true)
             .setSilent(true)
             .setShowWhen(false)
+            // The service re-posts this same notification when the gong-play
+            // intent fires at endAt; without this, that re-post re-alerts and
+            // pulses the notification LED / ambient display exactly as the gong
+            // starts. Alert only on the first (session-start) post.
+            .setOnlyAlertOnce(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .build();
+    }
+
+    /**
+     * Clear the session-end marker that JS persists via @capacitor/preferences,
+     * so the UI does not restore a "still playing" state on reopen after the user
+     * swiped the session away. Capacitor stores keys verbatim in the
+     * "CapacitorStorage" SharedPreferences group; this must stay in sync with
+     * SESSION_END_AT_KEY in src/utils/androidGong.ts.
+     */
+    private void clearPersistedSessionEnd() {
+        SharedPreferences prefs = getSharedPreferences("CapacitorStorage", MODE_PRIVATE);
+        prefs.edit().remove("session-end-at").apply();
     }
 
     private void endSession() {
@@ -131,6 +256,8 @@ public class GongPlaybackService extends Service {
             mediaPlayer = null;
         }
 
+        abandonAudioFocus();
+
         if (wakeLock != null && wakeLock.isHeld()) {
             wakeLock.release();
         }
@@ -138,6 +265,22 @@ public class GongPlaybackService extends Service {
 
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE);
         stopSelf();
+    }
+
+    @Override
+    public void onTaskRemoved(Intent rootIntent) {
+        // The user swiped the app away from recents. Treat that as an explicit
+        // "stop, don't ring" — a quick way to abort a session (e.g. a call came
+        // in) without waiting for the gong. Cancel the pending alarm and tear the
+        // session down. A silent OS kill (memory/Doze) does NOT call this, so
+        // those sessions survive and still ring, with the UI restored on reopen.
+        AlarmManager alarmManager = (AlarmManager) getSystemService(ALARM_SERVICE);
+        if (alarmManager != null) {
+            alarmManager.cancel(buildGongPendingIntent(this));
+        }
+        clearPersistedSessionEnd();
+        endSession();
+        super.onTaskRemoved(rootIntent);
     }
 
     @Override

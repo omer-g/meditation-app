@@ -15,8 +15,6 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 @CapacitorPlugin(name = "GongAlarm")
 public class GongAlarmPlugin extends Plugin {
 
-    private static final int REQUEST_CODE = 1001;
-
     @PluginMethod
     public void schedule(PluginCall call) {
         Long endAt = call.getLong("endAt");
@@ -29,10 +27,10 @@ public class GongAlarmPlugin extends Plugin {
 
         Intent startIntent = new Intent(context, GongPlaybackService.class);
         startIntent.setAction(GongPlaybackService.ACTION_START_SESSION);
-        context.startForegroundService(startIntent);
+        GongPlaybackService.startService(context, startIntent);
 
         AlarmManager alarmManager = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
-        PendingIntent pendingIntent = buildGongPendingIntent(context);
+        PendingIntent pendingIntent = GongPlaybackService.buildGongPendingIntent(context);
         alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, endAt, pendingIntent);
 
         call.resolve();
@@ -42,16 +40,23 @@ public class GongAlarmPlugin extends Plugin {
     public void cancel(PluginCall call) {
         Context context = getContext();
         AlarmManager alarmManager = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
-        PendingIntent pendingIntent = buildGongPendingIntent(context);
+        PendingIntent pendingIntent = GongPlaybackService.buildGongPendingIntent(context);
 
         alarmManager.cancel(pendingIntent);
         pendingIntent.cancel();
 
         Intent endIntent = new Intent(context, GongPlaybackService.class);
         endIntent.setAction(GongPlaybackService.ACTION_END_SESSION);
-        context.startForegroundService(endIntent);
+        GongPlaybackService.startService(context, endIntent);
 
         call.resolve();
+    }
+
+    @PluginMethod
+    public void isSessionScheduled(PluginCall call) {
+        JSObject result = new JSObject();
+        result.put("value", GongPlaybackService.isGongAlarmScheduled(getContext()));
+        call.resolve(result);
     }
 
     @PluginMethod
@@ -73,7 +78,7 @@ public class GongAlarmPlugin extends Plugin {
         MediaPlayer probe = new MediaPlayer();
         try {
             AssetFileDescriptor afd = getContext().getResources().openRawResourceFd(R.raw.end_gong);
-            probe.setDataSource(afd);
+            probe.setDataSource(afd.getFileDescriptor(), afd.getStartOffset(), afd.getLength());
             afd.close();
             probe.prepare();
 
@@ -97,12 +102,5 @@ public class GongAlarmPlugin extends Plugin {
             context.startActivity(intent);
         }
         call.resolve();
-    }
-
-    private PendingIntent buildGongPendingIntent(Context context) {
-        Intent intent = new Intent(context, GongPlaybackService.class);
-        intent.setAction(GongPlaybackService.ACTION_PLAY_GONG);
-        int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
-        return PendingIntent.getForegroundService(context, REQUEST_CODE, intent, flags);
     }
 }
