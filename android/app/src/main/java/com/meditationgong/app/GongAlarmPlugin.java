@@ -66,6 +66,17 @@ public class GongAlarmPlugin extends Plugin {
 
         Context context = getContext();
 
+        // Guard AlarmManager before starting anything: without it the closing
+        // gong can never be scheduled, so bail rather than leave an orphan
+        // foreground service running toward an alarm that will never fire.
+        // (Matches the null-guarding the service side already does; in practice
+        // this core system service is never null.)
+        AlarmManager alarmManager = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+        if (alarmManager == null) {
+            call.reject("AlarmManager unavailable");
+            return;
+        }
+
         Intent startIntent = new Intent(context, GongPlaybackService.class);
         startIntent.setAction(GongPlaybackService.ACTION_START_SESSION);
         // Pass the nominal end so the service can push it natively if a call
@@ -73,7 +84,6 @@ public class GongAlarmPlugin extends Plugin {
         startIntent.putExtra(GongPlaybackService.EXTRA_END_AT, endAt.longValue());
         GongPlaybackService.startService(context, startIntent);
 
-        AlarmManager alarmManager = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
         PendingIntent pendingIntent = GongPlaybackService.buildGongPendingIntent(context);
         alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, endAt, pendingIntent);
 
@@ -84,10 +94,14 @@ public class GongAlarmPlugin extends Plugin {
     public void cancel(PluginCall call) {
         Context context = getContext();
         AlarmManager alarmManager = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
-        PendingIntent pendingIntent = GongPlaybackService.buildGongPendingIntent(context);
-
-        alarmManager.cancel(pendingIntent);
-        pendingIntent.cancel();
+        // Cancel the pending alarm if we can. If AlarmManager is somehow null we
+        // still tear the session down below — stopping the service is the more
+        // important half, and a live alarm without it is the lesser evil.
+        if (alarmManager != null) {
+            PendingIntent pendingIntent = GongPlaybackService.buildGongPendingIntent(context);
+            alarmManager.cancel(pendingIntent);
+            pendingIntent.cancel();
+        }
 
         Intent endIntent = new Intent(context, GongPlaybackService.class);
         endIntent.setAction(GongPlaybackService.ACTION_END_SESSION);

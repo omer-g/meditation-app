@@ -171,6 +171,13 @@ public class GongPlaybackService extends Service {
     private void playGong(int gong) {
         activeGong = gong;
         PowerManager powerManager = (PowerManager) getSystemService(POWER_SERVICE);
+        // Release any prior wakelock before reassigning so a re-entry can't leak
+        // one. In the normal flow finishOpeningGong() already released the opening
+        // gong's lock before the closing alarm fires here; this guards future
+        // changes that might not.
+        if (wakeLock != null && wakeLock.isHeld()) {
+            wakeLock.release();
+        }
         wakeLock = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "meditationgong:gong-playback");
         // Cover both the grace wait and the playback that follows it.
         wakeLock.acquire(GONG_GRACE_TIMEOUT_MS + PLAYBACK_SAFETY_TIMEOUT_MS);

@@ -53,5 +53,5 @@ See `context/android-freeze-fix.md` for the full history and the subtle bugs alr
 
 ## Before a real release build
 
-- **Remove the `server` block from `capacitor.config.ts`** (the `localhost:5174` live-reload URL) — it breaks a production APK.
-- Wire up the commented-out `signingConfigs` in `android/app/build.gradle`.
+- **No live-reload `server` block** should be present in `capacitor.config.ts` — it breaks a production APK. (Currently already absent; if you re-add it for live-reload dev, strip it before a release build.)
+- **Release signing is wired conditionally** in `android/app/build.gradle`: it applies a release `signingConfig` only when `KEYSTORE_PATH` is set in the env (also reads `KEY_ALIAS`, `KEY_PASSWORD`, `KEYSTORE_PASSWORD`). With no keystore env vars the release build stays cleanly **unsigned** — it does not fail. So a release build silently produces an unsigned APK unless those four vars are exported. Verify the credentials/config are correct before the (irreversible) signing step.

@@ -20,6 +20,7 @@ import {
   getSessionEndAt,
   isSessionScheduled,
   clearSession,
+  resetSessionIfStale,
 } from "@/utils/androidGong";
 import { GongAlarm } from "@/utils/gongAlarmPlugin";
 
@@ -96,8 +97,13 @@ export const ActionButton = () => {
     // sets heldRef=true. Resetting here (not in startProgressLoop) means that
     // freeze survives, so the bar holds instead of climbing during the call.
     heldRef.current = false;
-    const endAt = await scheduleGong(minutes);
-    if (endAt === null) return;
+    const result = await scheduleGong(minutes);
+    // No session starts unless the alarm was actually scheduled. "needs-permission"
+    // means scheduleGong already opened the exact-alarm settings screen; the user
+    // grants it there and the next play press retries. "not-native" can't reach
+    // here (this path is native-gated at the call site). Either way: do nothing.
+    if (result.status !== "scheduled") return;
+    const endAt = result.endAt;
 
     // The opening gong now plays natively (through the same route-respecting,
     // call-interruptible focus path as the closing gong), so we no longer play
@@ -163,10 +169,16 @@ export const ActionButton = () => {
   useEffect(() => {
     if (!isNative()) return;
 
+    // On cold mount App.tsx's hydrate() has already run resetSessionIfStale(),
+    // so here we only restore. On resume nothing else runs the stale-check, so
+    // this single listener does both — stale-reset FIRST, then restore — so a
+    // dead session is cleared before restore reads its markers. (These were two
+    // separate resume listeners, in App and here, that could race.)
     restoreNativeSession();
 
-    const resumePromise = CapacitorApp.addListener("resume", () => {
-      restoreNativeSession();
+    const resumePromise = CapacitorApp.addListener("resume", async () => {
+      await resetSessionIfStale();
+      await restoreNativeSession();
     });
 
     // Native fires these ONLY when a call delays the gong (the irregular path).
