@@ -21,6 +21,7 @@ import {
   isSessionScheduled,
   clearSession,
 } from "@/utils/androidGong";
+import { GongAlarm } from "@/utils/gongAlarmPlugin";
 
 const PROGRESS_TICK_MS = 250;
 
@@ -33,6 +34,12 @@ export const ActionButton = () => {
   const durationHydrated = useAppStore((s) => s.durationHydrated);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
+
+  // The progress loop reads these each tick so native gong-state events (a call
+  // delaying the gong) can re-anchor the timeline or hold the bar mid-flight.
+  const startAtRef = useRef(0);
+  const visualEndAtRef = useRef(0);
+  const heldRef = useRef(false);
 
   const resetPlaybackState = () => {
     const audio = audioRef.current;
@@ -55,15 +62,24 @@ export const ActionButton = () => {
   // Drive the playing UI (progress bar climbing to visualEndAt, then reset).
   // Shared by a fresh tap (playNative) and by restoring a session that was
   // running when the app was last backgrounded (restoreNativeSession).
+  //
+  // The target (startAt/visualEndAt) lives in refs so native gong-state events
+  // can re-anchor it: if a call delays the gong, the bar holds (heldRef) until
+  // native reports the real start time, then the loop resumes toward the new end.
   const startProgressLoop = (startAt: number, visualEndAt: number) => {
+    startAtRef.current = startAt;
+    visualEndAtRef.current = visualEndAt;
+    heldRef.current = false;
     setIsPlaying(true);
     const intervalId = setInterval(() => {
+      if (heldRef.current) return; // gong is waiting on a call; freeze the bar
       const now = Date.now();
-      if (now >= visualEndAt) {
+      if (now >= visualEndAtRef.current) {
         resetPlaybackState();
         return;
       }
-      setProgress(Math.min(((now - startAt) / (visualEndAt - startAt)) * 100, 100));
+      const span = visualEndAtRef.current - startAtRef.current;
+      setProgress(Math.min(((now - startAtRef.current) / span) * 100, 100));
     }, PROGRESS_TICK_MS);
     useAppStore.getState().startProgressInterval(intervalId);
   };
@@ -142,12 +158,33 @@ export const ActionButton = () => {
 
     restoreNativeSession();
 
-    const listenerPromise = CapacitorApp.addListener("resume", () => {
+    const resumePromise = CapacitorApp.addListener("resume", () => {
       restoreNativeSession();
     });
 
+    // Native fires these ONLY when a call delays the gong (the irregular path).
+    // The normal gong plays exactly at endAt, which the web already tracks.
+    const waitStartedPromise = GongAlarm.addListener("gongWaitStarted", () => {
+      // Gong is waiting on a call; freeze the bar until we hear the real end.
+      heldRef.current = true;
+    });
+
+    const waitEndedPromise = GongAlarm.addListener("gongWaitEnded", async (data) => {
+      heldRef.current = false;
+      if (data.startedAt > 0) {
+        // Gong is finally playing — re-anchor the bar to its real start time.
+        const gongDurationMs = await getGongDurationMs();
+        visualEndAtRef.current = data.startedAt + gongDurationMs;
+      } else {
+        // The call outlasted the grace window; no gong. End the session.
+        resetPlaybackState();
+      }
+    });
+
     return () => {
-      listenerPromise.then((listener) => listener.remove());
+      resumePromise.then((l) => l.remove());
+      waitStartedPromise.then((l) => l.remove());
+      waitEndedPromise.then((l) => l.remove());
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

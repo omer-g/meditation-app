@@ -29,10 +29,19 @@ public class GongPlaybackService extends Service {
     public static final String ACTION_PLAY_GONG = "com.meditationgong.app.action.PLAY_GONG";
     public static final String ACTION_END_SESSION = "com.meditationgong.app.action.END_SESSION";
 
+    // Gong-state events forwarded to JS — fired ONLY on the irregular (delayed)
+    // path. The normal gong plays exactly at endAt, which the web already knows,
+    // so it needs no signal. A wait is the only thing that shifts the timeline.
+    private static final String EVENT_WAIT_STARTED = "gongWaitStarted";
+    private static final String EVENT_WAIT_ENDED = "gongWaitEnded";
+
     private static final String CHANNEL_ID = "meditation-session";
     private static final int NOTIFICATION_ID = 2;
     private static final int ALARM_REQUEST_CODE = 1001;
     private static final long PLAYBACK_SAFETY_TIMEOUT_MS = 55_000;
+    // How long the gong will wait for audio focus (e.g. a phone call to end)
+    // before giving up. Mirrors the web-side MAX_PAUSE_MS grace window.
+    private static final long GONG_GRACE_TIMEOUT_MS = 32_000;
 
     /**
      * The PendingIntent the exact alarm fires to play the gong. Built here so the
@@ -81,16 +90,36 @@ public class GongPlaybackService extends Service {
     private PowerManager.WakeLock wakeLock;
     private AudioManager audioManager;
     private AudioFocusRequest audioFocusRequest;
+    private boolean playbackStarted = false;
+    private boolean waitingForFocus = false;
+    private boolean pausedForFocus = false;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable playbackSafetyTimeout = this::endSession;
+    private final Runnable graceTimeout = this::onGraceTimeout;
 
-    // If we lose focus (a call, an alarm, another media app takes over), stop —
-    // a gong that keeps ringing under a phone call is worse than a missed gong.
+    // The gong waits on a call symmetrically, before OR during playback:
+    //  - Before the gong (focus DELAYED at request time): we don't play into the
+    //    call; the system delivers GAIN when it ends and we start from 0.
+    //  - During the gong (focus LOSS while playing): we pause and resume from the
+    //    paused position when GAIN arrives.
+    // Either way we cap the wait at GONG_GRACE_TIMEOUT_MS; if focus hasn't come
+    // back by then the session ends without (finishing) the gong. Both cases emit
+    // gongWaitStarted/gongWaitEnded so the web holds and re-anchors the bar.
     private final AudioManager.OnAudioFocusChangeListener focusChangeListener =
         focusChange -> {
-            if (focusChange == AudioManager.AUDIOFOCUS_LOSS
+            if (focusChange == AudioManager.AUDIOFOCUS_GAIN) {
+                if (waitingForFocus) {
+                    handler.removeCallbacks(graceTimeout);
+                    startPlayback();
+                } else if (pausedForFocus) {
+                    handler.removeCallbacks(graceTimeout);
+                    resumePlayback();
+                }
+            } else if (focusChange == AudioManager.AUDIOFOCUS_LOSS
                 || focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
-                endSession();
+                if (playbackStarted && !pausedForFocus) {
+                    pausePlayback();
+                }
             }
         };
 
@@ -113,18 +142,45 @@ public class GongPlaybackService extends Service {
     private void playGong() {
         PowerManager powerManager = (PowerManager) getSystemService(POWER_SERVICE);
         wakeLock = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "meditationgong:gong-playback");
-        wakeLock.acquire(PLAYBACK_SAFETY_TIMEOUT_MS);
+        // Cover both the grace wait and the playback that follows it.
+        wakeLock.acquire(GONG_GRACE_TIMEOUT_MS + PLAYBACK_SAFETY_TIMEOUT_MS);
 
+        int result = requestAudioFocus();
+
+        if (result == AudioManager.AUDIOFOCUS_REQUEST_DELAYED) {
+            // Focus is held by a call. The system will deliver GAIN to our
+            // listener when the call ends; play then. Give up after the grace
+            // window so a long call doesn't leave the service hanging. Tell the
+            // web to hold the progress bar — the gong's end time is now unknown.
+            waitingForFocus = true;
+            GongAlarmPlugin.emitGongEvent(EVENT_WAIT_STARTED);
+            handler.postDelayed(graceTimeout, GONG_GRACE_TIMEOUT_MS);
+        } else {
+            // GRANTED, FAILED, or pre-O (no delayed focus): play now. The gong
+            // is the whole point of the app, so we play even if focus was not
+            // granted rather than suppress it.
+            startPlayback();
+        }
+    }
+
+    private void onGraceTimeout() {
+        // The call never ended within the grace window; give up on the gong.
+        // Tell the web the wait ended without playing so it ends the session.
+        GongAlarmPlugin.emitGongEvent(EVENT_WAIT_ENDED, "startedAt", 0);
+        endSession();
+    }
+
+    private void startPlayback() {
+        // If this playback is resolving a wait, tell the web the gong is finally
+        // starting so it re-anchors the progress bar to the real start time.
+        if (waitingForFocus) {
+            waitingForFocus = false;
+            GongAlarmPlugin.emitGongEvent(EVENT_WAIT_ENDED, "startedAt", System.currentTimeMillis());
+        }
+        playbackStarted = true;
         handler.postDelayed(playbackSafetyTimeout, PLAYBACK_SAFETY_TIMEOUT_MS);
 
         try {
-            // Take transient audio focus before playing so we co-exist with other
-            // audio (a podcast ducks/pauses and resumes after) instead of playing
-            // on top of it, and so the output route is primed before the first
-            // sample. Playback proceeds even if focus is denied — the gong is the
-            // whole point of the app, so we never suppress it for lack of focus.
-            requestAudioFocus();
-
             mediaPlayer = new MediaPlayer();
             mediaPlayer.setAudioAttributes(GONG_AUDIO_ATTRIBUTES);
             mediaPlayer.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK);
@@ -143,22 +199,63 @@ public class GongPlaybackService extends Service {
         }
     }
 
-    private void requestAudioFocus() {
+    private void pausePlayback() {
+        // A call took focus mid-gong. Pause (don't tear down) and wait for it to
+        // end, capped at the grace window. Freeze the web progress bar. The 55s
+        // playback safety timeout must not fire while we're parked, so drop it.
+        if (mediaPlayer == null) return;
+        try {
+            if (mediaPlayer.isPlaying()) mediaPlayer.pause();
+        } catch (IllegalStateException ignored) {
+            return;
+        }
+        pausedForFocus = true;
+        handler.removeCallbacks(playbackSafetyTimeout);
+        GongAlarmPlugin.emitGongEvent(EVENT_WAIT_STARTED);
+        handler.postDelayed(graceTimeout, GONG_GRACE_TIMEOUT_MS);
+    }
+
+    private void resumePlayback() {
+        if (mediaPlayer == null) {
+            endSession();
+            return;
+        }
+        pausedForFocus = false;
+        // Re-anchor the web bar: we resume from the paused position, so the new
+        // visual end is now + (gongDurationMs - position). Reporting
+        // startedAt = now - position makes the web's (startedAt + gongDurationMs)
+        // land exactly there, reusing its normal re-anchor math. Trailing silence
+        // in the gong file counts as remaining time — that's fine.
+        long startedAt = System.currentTimeMillis() - mediaPlayer.getCurrentPosition();
+        GongAlarmPlugin.emitGongEvent(EVENT_WAIT_ENDED, "startedAt", startedAt);
+        handler.postDelayed(playbackSafetyTimeout, PLAYBACK_SAFETY_TIMEOUT_MS);
+        try {
+            // A focus loss only pauses the MediaPlayer; it does not tear down the
+            // audio track. A bare start() from the paused position resumes audibly
+            // (verified on-device with a mid-gong call). No seek/re-prime needed.
+            mediaPlayer.start();
+        } catch (IllegalStateException e) {
+            endSession();
+        }
+    }
+
+    private int requestAudioFocus() {
         audioManager = (AudioManager) getSystemService(AUDIO_SERVICE);
-        if (audioManager == null) return;
+        if (audioManager == null) return AudioManager.AUDIOFOCUS_REQUEST_FAILED;
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             audioFocusRequest =
-                new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
                     .setAudioAttributes(GONG_AUDIO_ATTRIBUTES)
+                    .setAcceptsDelayedFocusGain(true)
                     .setOnAudioFocusChangeListener(focusChangeListener)
                     .build();
-            audioManager.requestAudioFocus(audioFocusRequest);
+            return audioManager.requestAudioFocus(audioFocusRequest);
         } else {
-            audioManager.requestAudioFocus(
+            return audioManager.requestAudioFocus(
                 focusChangeListener,
                 AudioManager.STREAM_MUSIC,
-                AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
+                AudioManager.AUDIOFOCUS_GAIN
             );
         }
     }
@@ -245,6 +342,16 @@ public class GongPlaybackService extends Service {
 
     private void endSession() {
         handler.removeCallbacks(playbackSafetyTimeout);
+        handler.removeCallbacks(graceTimeout);
+        // If we were parked waiting for focus (before the gong, or paused mid-gong)
+        // and get torn down another way (e.g. swipe-away), tell the web the wait
+        // ended without (re)playing so its held progress bar doesn't stay stuck.
+        if (waitingForFocus || pausedForFocus) {
+            waitingForFocus = false;
+            pausedForFocus = false;
+            GongAlarmPlugin.emitGongEvent(EVENT_WAIT_ENDED, "startedAt", 0);
+        }
+        playbackStarted = false;
 
         if (mediaPlayer != null) {
             try {

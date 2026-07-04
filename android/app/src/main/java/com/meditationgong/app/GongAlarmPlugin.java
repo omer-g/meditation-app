@@ -15,6 +15,39 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 @CapacitorPlugin(name = "GongAlarm")
 public class GongAlarmPlugin extends Plugin {
 
+    // GongPlaybackService (a plain Service) owns the real gong timeline but can't
+    // reach JS. It calls emitGongEvent() to forward state transitions through the
+    // live plugin instance. Static so the service can find it; null-guarded so a
+    // missing plugin just means "no UI event" — never affects native playback.
+    private static GongAlarmPlugin instance;
+
+    @Override
+    public void load() {
+        instance = this;
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        if (instance == this) instance = null;
+        super.handleOnDestroy();
+    }
+
+    /** Forward a gong-state transition to JS, if a plugin instance is live. */
+    static void emitGongEvent(String event) {
+        GongAlarmPlugin plugin = instance;
+        if (plugin != null) {
+            plugin.notifyListeners(event, new JSObject());
+        }
+    }
+
+    /** Forward a gong-state transition carrying a numeric payload. */
+    static void emitGongEvent(String event, String key, long value) {
+        GongAlarmPlugin plugin = instance;
+        if (plugin != null) {
+            plugin.notifyListeners(event, new JSObject().put(key, value));
+        }
+    }
+
     @PluginMethod
     public void schedule(PluginCall call) {
         Long endAt = call.getLong("endAt");
