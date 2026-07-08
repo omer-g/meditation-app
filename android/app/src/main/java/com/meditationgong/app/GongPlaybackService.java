@@ -53,6 +53,21 @@ public class GongPlaybackService extends Service {
     // before giving up. Mirrors the web-side MAX_PAUSE_MS grace window.
     private static final long GONG_GRACE_TIMEOUT_MS = 32_000;
 
+    // Stopping an actively-playing gong is faded, not hard-cut. A bare stop()/
+    // reset() on this device's NuPlayer does an internal pause->stop->setVolume(1)
+    // ->start->stop dance that briefly replays a buffered chunk at full volume —
+    // heard as a "gap then a burst of gong" after tapping stop (confirmed in the
+    // AudioTrack log). Ramping the MediaPlayer volume to 0 first means whatever
+    // that teardown replays is already silent. Also just feels more intentional
+    // than a hard cut. ~150ms is inaudible as a delay but long enough to mask it.
+    private static final long FADE_OUT_MS = 150;
+    private static final int FADE_OUT_STEPS = 8;
+    // After the ramp reaches a true 0, keep the player at 0 for this many extra
+    // ticks before releasing, so the last audible audio fully drains out of the
+    // pipeline first. Nobody hears when we actually release, so we can be generous;
+    // a too-short hold was leaving a soft tail of the gong at teardown.
+    private static final int FADE_OUT_HOLD_STEPS = 6;
+
     /**
      * The PendingIntent the exact alarm fires to play the gong. Built here so the
      * plugin (which schedules/cancels the alarm) and this service (which cancels
@@ -103,6 +118,10 @@ public class GongPlaybackService extends Service {
     private boolean playbackStarted = false;
     private boolean waitingForFocus = false;
     private boolean pausedForFocus = false;
+    // Set once endSession() begins, so a re-entrant call (onDestroy after
+    // stopSelf, a safety timeout firing during the fade, etc.) doesn't start a
+    // second teardown/fade or double stopSelf while one is already in flight.
+    private boolean tearingDown = false;
 
     // Which gong the current focus/playback cycle is handling (GONG_OPENING or
     // GONG_CLOSING). Set before requesting focus; read by the completion and
@@ -130,6 +149,11 @@ public class GongPlaybackService extends Service {
     // Either way we cap the wait at GONG_GRACE_TIMEOUT_MS; if focus hasn't come
     // back by then the session ends without (finishing) the gong. Both cases emit
     // gongWaitStarted/gongWaitEnded so the web holds and re-anchors the bar.
+    private boolean safeIsPlaying() {
+        try { return mediaPlayer != null && mediaPlayer.isPlaying(); }
+        catch (IllegalStateException e) { return false; }
+    }
+
     private final AudioManager.OnAudioFocusChangeListener focusChangeListener =
         focusChange -> {
             if (focusChange == AudioManager.AUDIOFOCUS_GAIN) {
@@ -552,6 +576,12 @@ public class GongPlaybackService extends Service {
     }
 
     private void endSession() {
+        // Guard against re-entry: the fade below is async, so a second endSession()
+        // (onDestroy after stopSelf, a stray timeout) must not start a second fade
+        // or double the teardown. The first call owns the teardown to completion.
+        if (tearingDown) return;
+        tearingDown = true;
+
         handler.removeCallbacks(playbackSafetyTimeout);
         handler.removeCallbacks(graceTimeout);
         // If we were parked waiting for focus (before the gong, or paused mid-gong)
@@ -564,16 +594,16 @@ public class GongPlaybackService extends Service {
         }
         playbackStarted = false;
 
-        if (mediaPlayer != null) {
-            try {
-                if (mediaPlayer.isPlaying()) {
-                    mediaPlayer.stop();
-                }
-            } catch (IllegalStateException ignored) {}
-            mediaPlayer.release();
-            mediaPlayer = null;
-        }
+        // Fade the gong out before tearing the player down, then finish teardown.
+        // Focus + wakelock are held THROUGH the fade so audio keeps flowing while
+        // it ramps; they're released in the after-fade step. If there's nothing
+        // playing, fadeOutAndStop runs the finisher immediately (no delay).
+        fadeOutAndStop(this::finishTeardown);
+    }
 
+    // The synchronous tail of endSession(), run once the gong has faded and the
+    // player is released. Kept separate so it can be the fade's completion action.
+    private void finishTeardown() {
         abandonAudioFocus();
 
         if (wakeLock != null && wakeLock.isHeld()) {
@@ -583,6 +613,68 @@ public class GongPlaybackService extends Service {
 
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE);
         stopSelf();
+    }
+
+    // Ramp the MediaPlayer volume to 0 over FADE_OUT_MS, then release it and run
+    // afterStop. Stopping an actively-playing gong hard (see FADE_OUT_MS) lets this
+    // device's NuPlayer replay a buffered chunk at full volume; fading first makes
+    // that replay silent. If nothing is playing there's nothing to mask, so we
+    // release and finish immediately. Every player call is guarded: another path
+    // could null the player mid-fade (we own tearingDown, but be defensive).
+    //
+    // Steps 1..FADE_OUT_STEPS ramp the volume down, reaching a true 0 on the last
+    // ramp step. Then we HOLD at 0 for FADE_OUT_HOLD_STEPS more ticks before
+    // releasing, so the last audible audio fully drains out of the pipeline first —
+    // a short hold left a soft tail of the gong at teardown. setVolume is async and
+    // the release itself can flush a buffer, so the only reliable cure is to be at 0
+    // for long enough that there's nothing left to hear. Nobody notices the extra
+    // wall-clock before release, so we err generous.
+    private void fadeOutAndStop(Runnable afterStop) {
+        if (mediaPlayer == null || !safeIsPlaying()) {
+            releasePlayer();
+            afterStop.run();
+            return;
+        }
+        final long stepDelay = Math.max(1, FADE_OUT_MS / FADE_OUT_STEPS);
+        final int releaseAtStep = FADE_OUT_STEPS + FADE_OUT_HOLD_STEPS;
+        handler.post(new Runnable() {
+            int step = 0;
+
+            @Override
+            public void run() {
+                step++;
+                if (mediaPlayer == null) {
+                    afterStop.run();
+                    return;
+                }
+                // Ramp for the first FADE_OUT_STEPS (reaching 0 on the last of them),
+                // then hold at 0 until releaseAtStep, then release.
+                if (step >= releaseAtStep) {
+                    releasePlayer();
+                    afterStop.run();
+                    return;
+                }
+                if (step <= FADE_OUT_STEPS) {
+                    float volume = 1f - (float) step / FADE_OUT_STEPS; // 0 at the last ramp step
+                    try {
+                        mediaPlayer.setVolume(volume, volume);
+                    } catch (IllegalStateException ignored) {}
+                }
+                handler.postDelayed(this, stepDelay);
+            }
+        });
+    }
+
+    // Pause and let output settle at volume 0 before releasing. The fade has already
+    // ramped to a true 0 and held there (see fadeOutAndStop); pausing first stops
+    // feeding the track, so release() has nothing left to flush audibly.
+    private void releasePlayer() {
+        if (mediaPlayer == null) return;
+        try {
+            if (mediaPlayer.isPlaying()) mediaPlayer.pause();
+        } catch (IllegalStateException ignored) {}
+        mediaPlayer.release();
+        mediaPlayer = null;
     }
 
     @Override
