@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef } from "react";
 import { useAppStore } from "@/stores/store";
+import { isNative } from "@/utils/androidGong";
 
 // Keep the screen awake for the duration of a web session.
 //
@@ -45,7 +46,14 @@ export function useWakeLock() {
   // The browser auto-releases the lock whenever the tab is hidden. When the
   // user returns to a still-running session, re-acquire so a glance at another
   // app doesn't silently drop the lock for the rest of the session.
+  //
+  // Native must never take a screen wake lock (it lets the screen sleep and
+  // rings via an exact alarm). The play path already avoids acquire() on native,
+  // but this visibility handler fires whenever isPlaying is true — which it is
+  // during a native session too — so without this guard a stray visibility flip
+  // would acquire the lock and pin the screen on for the whole native session.
   useEffect(() => {
+    if (isNative()) return;
     const onVisibilityChange = () => {
       if (
         document.visibilityState === "visible" &&
