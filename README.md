@@ -18,6 +18,15 @@ The phone app is fully offline and can be used without internet or in airplane m
 - On the phone app, the end gong plays reliably even with screen off
 - On the web app, keep the app foregrounded to ensure the end gong plays
 
+## Install
+
+The app isn't on the Play Store — install it directly from the release APK.
+
+1. On an Android phone, open the [latest release](https://github.com/omer-g/meditation-app/releases/latest) and download the `.apk` file.
+2. Tap the downloaded file (in the **Downloads** / **Files** app) to start installing.
+3. If prompted, allow installing unknown apps, then tap **Install** (or **Install anyway**).
+4. Open **Meditation Gong** from the Home screen.
+
 ## Code
 
 The code is published under MIT license.

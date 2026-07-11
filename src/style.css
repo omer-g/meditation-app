@@ -24,3 +24,10 @@ body {
 .big-button:active {
     transform: none;
 }
+
+/* Teal list markers (bullets and ordered-list numbers). Set on ::marker via a
+   real stylesheet rule — Mantine's `styles` prop is inline and can't target
+   pseudo-elements, so the color has to live here. */
+.teal-markers ::marker {
+    color: var(--mantine-primary-color-filled);
+}

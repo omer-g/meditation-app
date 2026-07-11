@@ -1,6 +1,9 @@
 files
 context
 
+# Local archive of built release APKs (canonical copies live on GitHub Releases)
+release-builds/
+
 # Signing keystores — NEVER commit these (private keys / Play Store signing)
 *.jks
 *.keystore

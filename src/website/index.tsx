@@ -18,12 +18,12 @@ export default function Website() {
           as a <Anchor href='https://meditation-gong.onrender.com/' target='_blank' rel="noopener noreferrer">web app</Anchor>. The
           phone app is fully offline and can be used without internet or in airplane mode.
         </Text>
-        <Title order={5}>Usage</Title>
+        <Title order={5} mt="md">Usage</Title>
         <AccentList>
           <List.Item>Select a duration (5, 10, 20, or 30 minutes)</List.Item>
           <List.Item>Press the round button to start</List.Item>
         </AccentList>
-        <Title order={5}>Notes</Title>
+        <Title order={5} mt="md">Notes</Title>
         <AccentList>
           <List.Item>Pressing the round button again stops the timer</List.Item>
           <List.Item>
@@ -36,16 +36,32 @@ export default function Website() {
             On the web app, keep the app foregrounded to ensure the end gong plays
           </List.Item>
         </AccentList>
-        <Title order={5}>Code</Title>
-        <AccentList>
-          <List.Item>The source code is available on <Anchor href="https://github.com/omer-g/meditation-app">GitHub</Anchor> under MIT license</List.Item>
-        </AccentList>
-        <Title order={5}>Audio Attribution</Title>
+        <Title order={5} mt="md">Install</Title>
+        <Text>
+          The app isn't on the Play Store — install it directly from the release APK.
+        </Text>
+        <List
+          type="ordered"
+          withPadding
+          styles={{ itemLabel: { marginInlineStart: '0.35em' } }}
+        >
+          <List.Item>
+            On an Android phone, open the <Anchor href='https://github.com/omer-g/meditation-app/releases/latest'>latest release</Anchor> and download the <code>.apk</code> file
+          </List.Item>
+          <List.Item>Tap the downloaded file (in the <b>Downloads</b> / <b>Files</b> app) to start installing</List.Item>
+          <List.Item>If prompted, allow installing unknown apps, then tap <b>Install</b> (or <b>Install anyway</b>)</List.Item>
+          <List.Item>Open <b>Meditation Gong</b> from the Home screen</List.Item>
+        </List>
+        <Title order={5} mt="md">Code</Title>
+        <Text>
+          The source code is available on <Anchor href="https://github.com/omer-g/meditation-app">GitHub</Anchor> under MIT license.
+        </Text>
+        <Title order={5} mt="md">Audio Attribution</Title>
         <Text>
           The gong audio files used in this app are from <Anchor href="https://www.sagemeditation.com/free-online-meditation-gong-timer/" target="_blank" rel="noopener noreferrer">Sage Meditation</Anchor> and
           used with permission. They are <b>not</b> covered by the MIT license.
         </Text>
-        <Title order={5}>Screenshot</Title>
+        <Title order={5} mt="md">Screenshot</Title>
         <Image
           src="./images/screenshot.jpg"
           w={200}
