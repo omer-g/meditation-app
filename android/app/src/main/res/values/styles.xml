@@ -17,6 +17,12 @@
         <item name="android:background">@null</item>
         <!-- Dark window background so there's no white flash after the splash dismisses -->
         <item name="android:windowBackground">#242424</item>
+        <!-- NB: android:statusBarColor / android:navigationBarColor are NOT set here.
+             targetSdk 35 forces edge-to-edge: the bars go transparent and those theme
+             attributes are ignored, so the OS draws a contrast scrim (a grey strip)
+             instead. The bars are painted #242424 programmatically in MainActivity
+             (setStatusBarColor/setNavigationBarColor + contrast enforcement off), which
+             does take effect. Verified on-device: theme colors here did nothing. -->
     </style>
 
 
