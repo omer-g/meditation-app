@@ -14,7 +14,7 @@ export async function clearPauseMark() {
 
 export async function getPauseTimestamp(): Promise<number | null> {
   const { value } = await Preferences.get({ key: PAUSE_KEY });
-  return value ? parseInt(value) : null;
+  return value ? parseInt(value, 10) : null;
 }
 
 export async function sessionNeedsReset(): Promise<boolean> {
@@ -24,7 +24,6 @@ export async function sessionNeedsReset(): Promise<boolean> {
   return elapsed > MAX_PAUSE_MS;
 }
 
-// New functions for handling session end marker
 export async function markSessionEnded() {
   await Preferences.set({ key: SESSION_ENDED_KEY, value: Date.now().toString() });
 }

@@ -19,10 +19,14 @@ interface TimerState {
   startPauseTimer: (durationMs: number, onElapsed: () => void) => void,
   stopPauseTimer: () => void,
 
+  startProgressInterval: (intervalId: ReturnType<typeof setInterval>) => void,
+  stopProgressInterval: () => void,
+
   resetSession: () => void,
 }
 
 let pauseTimeout: ReturnType<typeof setTimeout> | null = null;
+let progressInterval: ReturnType<typeof setInterval> | null = null;
 
 export const useAppStore = create<TimerState>((set, get) => {
   const durations = [5, 10, 20, 30];
@@ -56,7 +60,19 @@ export const useAppStore = create<TimerState>((set, get) => {
       }
     },
 
+    startProgressInterval: (intervalId) => {
+      get().stopProgressInterval();
+      progressInterval = intervalId;
+    },
+    stopProgressInterval: () => {
+      if (progressInterval !== null) {
+        clearInterval(progressInterval);
+        progressInterval = null;
+      }
+    },
+
     resetSession: () => {
+      get().stopProgressInterval();
       set({
         isPlaying: false,
         progress: 0,

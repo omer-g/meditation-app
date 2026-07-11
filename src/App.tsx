@@ -3,7 +3,7 @@ import { Center, Stack, Transition } from "@mantine/core";
 import { Preferences } from "@capacitor/preferences";
 
 import { useAppStore } from "./stores/store";
-import { sessionNeedsReset, hasSessionEnded } from "@/utils/session";
+import { resetSessionIfStale, warmGongDurationCache } from "@/utils/androidGong";
 
 import { ActionButton } from "@/components/ActionButton";
 import { DurationSelect } from "@/components/DurationSelect";
@@ -22,17 +22,17 @@ export default function App() {
       const { value } = await Preferences.get({ key: "last-duration" });
       if (value) setDuration(Number(value));
 
-      const needsReset = await sessionNeedsReset();
-      const sessionWasEnded = await hasSessionEnded();
-
-      if (needsReset || sessionWasEnded) {
-        useAppStore.getState().resetSession();
-      }
+      await warmGongDurationCache();
+      await resetSessionIfStale();
 
       setDurationHydrated(true);
     };
 
     hydrate();
+    // The resume-time reset is consolidated with restoreNativeSession into a
+    // single ordered listener in ActionButton, so App only runs the cold-start
+    // reset above. This keeps "reset stale, then restore" deterministic instead
+    // of racing two independent resume listeners.
   }, []);
 
   return (
