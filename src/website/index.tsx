@@ -1,40 +1,22 @@
-import { Container, Stack, Title, Text, Anchor, List, Image, Center } from '@mantine/core';
+import { Container, Stack, Title, Text, Anchor, List, Image } from '@mantine/core';
 import { AccentList } from '@/website/components/AccentedList';
 
 export default function Website() {
   return (
-    <Container size="sm" px="md" pt="xl">
+    <Container size="sm" px="md" pt="xl" pb="xl">
       <Stack gap="md">
-        <Title order={1} ta="center">
+        <Title order={1}>
           Meditation Gong
         </Title>
-        <Center>
-          <Anchor
-            href="https://meditation-gong.onrender.com/"
-            target="_blank"
-            rel="noopener noreferrer"
-            style={{ display: 'inline-block', lineHeight: 0 }}
-          >
-            <Image
-              src="./images/cyancircle.svg"
-              h={100} // Match to text size
-              w={100}
-              fit="contain"
-              alt="Gong"
-              style={{ verticalAlign: 'middle' }}
-            />
-          </Anchor>
-        </Center>
-        {/* <Space m="xs" /> */}
         <Text>
           Meditation Gong is an app that plays a gong sound
           at the beginning and end of a chosen time interval. Intended primarily for seated or walking
           meditation.
         </Text>
         <Text>
-          The app is available as a <Anchor href='https://meditation-gong.onrender.com/' target='_blank' rel="noopener noreferrer">web app</Anchor> or
-          as an Android native <Anchor href='https://github.com/omer-g/meditation-app/releases/latest'>phone app</Anchor>. The latter is
-          fully offline and can be used without internet or in airplane mode.
+          The app is available as a native Android <Anchor href='https://github.com/omer-g/meditation-app/releases/latest'>phone app</Anchor> (recommended) and
+          as a <Anchor href='https://meditation-gong.onrender.com/' target='_blank' rel="noopener noreferrer">web app</Anchor>. The
+          phone app is fully offline and can be used without internet or in airplane mode.
         </Text>
         <Title order={5}>Usage</Title>
         <AccentList>
@@ -48,13 +30,29 @@ export default function Website() {
             Clicking anywhere outside the button toggles a progress bar
           </List.Item>
           <List.Item>
-            Playing music on phone during a session will stop the timer
+            On the phone app, the end gong plays reliably even with screen off
+          </List.Item>
+          <List.Item>
+            On the web app, keep the app foregrounded to ensure the end gong plays
           </List.Item>
         </AccentList>
         <Title order={5}>Code</Title>
         <AccentList>
           <List.Item>The source code is available on <Anchor href="https://github.com/omer-g/meditation-app">GitHub</Anchor> under MIT license</List.Item>
         </AccentList>
+        <Title order={5}>Audio Attribution</Title>
+        <Text>
+          The gong audio files used in this app are from <Anchor href="https://www.sagemeditation.com/free-online-meditation-gong-timer/" target="_blank" rel="noopener noreferrer">Sage Meditation</Anchor> and
+          used with permission. They are <b>not</b> covered by the MIT license.
+        </Text>
+        <Title order={5}>Screenshot</Title>
+        <Image
+          src="./images/screenshot.jpg"
+          w={200}
+          radius="sm"
+          alt="Meditation Gong app screen"
+          style={{ alignSelf: 'flex-start', border: '1px solid rgba(255, 255, 255, 0.12)' }}
+        />
       </Stack>
     </Container>
   );
