@@ -38,7 +38,7 @@ export default function Website() {
         </AccentList>
         <Title order={5} mt="md">Install</Title>
         <Text>
-          The app isn't on the Play Store — install it directly from the release APK.
+          To install the Android app:
         </Text>
         <List
           type="ordered"

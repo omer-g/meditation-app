@@ -20,7 +20,7 @@ The phone app is fully offline and can be used without internet or in airplane m
 
 ## Install
 
-The app isn't on the Play Store — install it directly from the release APK.
+To install the Android app:
 
 1. On an Android phone, open the [latest release](https://github.com/omer-g/meditation-app/releases/latest) and download the `.apk` file.
 2. Tap the downloaded file (in the **Downloads** / **Files** app) to start installing.
