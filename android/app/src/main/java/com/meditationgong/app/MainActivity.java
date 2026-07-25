@@ -16,11 +16,22 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(GongAlarmPlugin.class);
         super.onCreate(savedInstanceState);
 
-        // WebView's default surface is white; paint it dark so there's no white
-        // flash between the splash dismissing and the HTML painting its own
-        // #242424 background.
+        // Make the WebView background TRANSPARENT rather than opaque #242424.
+        //
+        // The white flash on warm resume (e.g. tapping a running session's
+        // lock-screen notification) is Chromium clearing its hardware surface to
+        // white for a frame before re-rasterizing the page. setBackgroundColor
+        // with an OPAQUE color doesn't change that surface-clear color — the page
+        // background paints #242424 only a frame later, so the white still shows.
+        // Transparent means the clear reveals whatever is BEHIND the WebView: the
+        // window background, which is #242424 (theme windowBackground + the bars
+        // painted in applyDarkSystemBars). So the "flash" is now dark, invisible.
+        //
+        // On modern WebView (SDK 35 here) transparent does NOT force software
+        // rendering — the old LAYER_TYPE_SOFTWARE caveat was Android <=4.x — so
+        // hardware acceleration and the progress bar's smoothness are unaffected.
         if (bridge != null && bridge.getWebView() != null) {
-            bridge.getWebView().setBackgroundColor(Color.parseColor("#242424"));
+            bridge.getWebView().setBackgroundColor(Color.TRANSPARENT);
         }
 
         applyDarkSystemBars();

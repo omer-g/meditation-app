@@ -1,7 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
-    <!-- Base application theme. -->
+    <!-- Base application theme. NB: parent is a *Light* theme, so android:colorBackground
+         (and surfaces derived from it) resolve to WHITE unless overridden. The window is
+         painted dark via windowBackground, but colorBackground / windowBackgroundFallback
+         are what the system paints for window resizing, split-screen and letterboxing — so
+         in an always-dark app (Mantine forceColorScheme="dark") they'd leak white there.
+         Pin them all to #242424 for theme consistency. (This does NOT fix the white frame
+         during MIUI's app-open transition animation — that's a ROM compositor behavior,
+         verified on-device to be unaffected by these attributes.) -->
     <style name="AppTheme" parent="Theme.AppCompat.Light.DarkActionBar">
         <!-- Customize your theme here. -->
         <item name="colorPrimary">@color/colorPrimary</item>
@@ -9,6 +16,9 @@
         <item name="colorAccent">@color/colorAccent</item>
         <!-- Dark window background so the cold-start preview window isn't white -->
         <item name="android:windowBackground">#242424</item>
+        <item name="android:colorBackground">#242424</item>
+        <!-- Fallback the system paints during window resizing/letterboxing (API 29+). -->
+        <item name="android:windowBackgroundFallback">#242424</item>
     </style>
 
     <style name="AppTheme.NoActionBar" parent="Theme.AppCompat.DayNight.NoActionBar">
@@ -17,6 +27,10 @@
         <item name="android:background">@null</item>
         <!-- Dark window background so there's no white flash after the splash dismisses -->
         <item name="android:windowBackground">#242424</item>
+        <!-- Keep colorBackground/fallback dark too: this is DayNight, so system light mode
+             would otherwise resolve them white for resize/split-screen surfaces. See AppTheme. -->
+        <item name="android:colorBackground">#242424</item>
+        <item name="android:windowBackgroundFallback">#242424</item>
         <!-- NB: android:statusBarColor / android:navigationBarColor are NOT set here.
              targetSdk 35 forces edge-to-edge: the bars go transparent and those theme
              attributes are ignored, so the OS draws a contrast scrim (a grey strip)
@@ -28,6 +42,8 @@
 
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
         <item name="android:windowBackground">#242424</item>
+        <item name="android:colorBackground">#242424</item>
+        <item name="android:windowBackgroundFallback">#242424</item>
         <item name="android:background">@drawable/splash</item>
         <!-- Android 12+ splash system reads this, not windowBackground.
              Without it the OS preview window falls back to white on modern
