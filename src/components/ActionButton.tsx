@@ -97,6 +97,38 @@ export const ActionButton = () => {
     useAppStore.getState().startProgressInterval(intervalId);
   };
 
+  // The WebView is frozen while the app is backgrounded, so the progress
+  // interval stops ticking and the bar keeps showing wherever it stopped. On
+  // return that stale value is on screen until the next tick (up to
+  // PROGRESS_TICK_MS later), then slides to the real one. Recompute the moment
+  // we're visible again, snapped, so only the current progress is ever shown.
+  // Every path here must settle progressStale, or a bar hidden on the way to
+  // the background would never come back.
+  const syncProgressNow = () => {
+    const state = useAppStore.getState();
+    const span = visualEndAtRef.current - startAtRef.current;
+    const now = Date.now();
+
+    // Nothing to catch up on: not playing; deliberately frozen mid-call (the
+    // held value IS the intended one); no loop running (fresh mount / probe
+    // failed); or already past the visual end, where the interval's own tick
+    // resets the session and hides the bar anyway. Just un-hide.
+    if (
+      !state.isPlaying ||
+      heldRef.current ||
+      span <= 0 ||
+      now >= visualEndAtRef.current
+    ) {
+      state.setProgressStale(false);
+      return;
+    }
+
+    state.setProgress(
+      Math.min(((now - startAtRef.current) / span) * 100, 100),
+      true,
+    );
+  };
+
   const playNative = async (minutes: number) => {
     // Clear any stale hold BEFORE scheduling: scheduleGong starts the native
     // session, which — if a call is already active — emits gongWaitStarted and
@@ -183,9 +215,31 @@ export const ActionButton = () => {
     restoreNativeSession();
 
     const resumePromise = CapacitorApp.addListener("resume", async () => {
+      // First thing, before any await: catch the bar up to the real elapsed
+      // time. The stale-check and restore below only matter for a session that
+      // is dead or was dropped from JS; a session that merely sat in the
+      // background just needs its frozen bar refreshed.
+      syncProgressNow();
       await resetSessionIfStale();
       await restoreNativeSession();
     });
+
+    // "resume" travels over the Capacitor bridge; visibilitychange fires in the
+    // WebView itself and lands first, which is why the hide side hangs off it
+    // alone — to have any effect it must paint before the WebView freezes, so a
+    // later signal would be useless. The show side is idempotent and runs from
+    // both; whichever arrives first wins.
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        syncProgressNow();
+      } else {
+        // Leaving the foreground: the bar is about to freeze mid-climb. Hide it
+        // now so the frame Android keeps (and composites again on the way back,
+        // before any JS of ours runs) holds no stale value.
+        useAppStore.getState().setProgressStale(true);
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
 
     // Native fires these ONLY when a call delays the gong (the irregular path).
     // The normal gong plays exactly at endAt, which the web already tracks.
@@ -214,6 +268,7 @@ export const ActionButton = () => {
     });
 
     return () => {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       resumePromise.then((l) => l.remove());
       waitStartedPromise.then((l) => l.remove());
       waitEndedPromise.then((l) => l.remove());
