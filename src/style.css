@@ -7,8 +7,15 @@ body {
 
 .duration {
     display: inline-flex;
+    flex-direction: column;
+    align-items: center;
     gap: 10px;
     transition-duration: 1s;
+}
+
+.duration-row {
+    display: flex;
+    gap: 10px;
 }
 
 .play {
@@ -21,8 +28,11 @@ body {
 }
 
 
+/* !important: style.css is imported before Mantine's CSS (App.tsx), so at
+   equal specificity Mantine's :active translateY rule would win and nudge
+   the big button down 1px on press. */
 .big-button:active {
-    transform: none;
+    transform: none !important;
 }
 
 /* Desktop window background. The Tauri window itself is transparent, so the
