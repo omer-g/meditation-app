@@ -2,7 +2,9 @@ import { Button } from "@mantine/core";
 import { Preferences } from "@capacitor/preferences";
 import { useAppStore } from "@/stores/store";
 
-
+// Durations wrap into rows of up to three (5 10 20 / 30 45): one row of five
+// was wider than the play button and read as a long strip on the phone.
+const ROW_SIZE = 3;
 
 export const DurationSelect = () => {
   const durations = useAppStore((s) => s.durations);
@@ -16,6 +18,11 @@ export const DurationSelect = () => {
     Preferences.set({ key: "last-duration", value: minutes.toString() })
   }
 
+  const rows: number[][] = [];
+  for (let i = 0; i < durations.length; i += ROW_SIZE) {
+    rows.push(durations.slice(i, i + ROW_SIZE));
+  }
+
   // Opacity gives the fade, but a transparent element is still clickable, so a
   // stray click mid-session silently changed the saved duration. visibility
   // takes the hidden buttons out of play (no clicks, cursor or focus) while
@@ -26,15 +33,22 @@ export const DurationSelect = () => {
     opacity: isPlaying ? 0 : 1,
     visibility: isPlaying ? "hidden" : "visible",
   }}>
-    {durations.map((minutes) => (
-      <Button
-        key={minutes}
-        variant={duration === minutes ? "filled" : "light"}
-        onClick={() => handleDuration(minutes)}
-        aria-label={`${minutes} minutes`}
-      >
-        {minutes}
-      </Button>
+    {rows.map((row) => (
+      <div className="duration-row" key={row[0]}>
+        {row.map((minutes) => (
+          <Button
+            key={minutes}
+            variant={duration === minutes ? "filled" : "light"}
+            // Equal widths keep the two rows aligned ("5" is otherwise narrower).
+            w={52}
+            px={0}
+            onClick={() => handleDuration(minutes)}
+            aria-label={`${minutes} minutes`}
+          >
+            {minutes}
+          </Button>
+        ))}
+      </div>
     ))}
   </div>;
 }
