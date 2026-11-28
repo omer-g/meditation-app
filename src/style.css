@@ -21,8 +21,11 @@ body {
 }
 
 
+/* !important: style.css is imported before Mantine's CSS (App.tsx), so at
+   equal specificity Mantine's :active translateY rule would win and nudge
+   the big button down 1px on press. */
 .big-button:active {
-    transform: none;
+    transform: none !important;
 }
 
 /* Teal list markers (bullets and ordered-list numbers). Set on ::marker via a
