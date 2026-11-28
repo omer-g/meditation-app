@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef } from "react";
 import { useAppStore } from "@/stores/store";
 import { isNative } from "@/utils/androidGong";
+import { isDesktop, setDesktopKeepAwake } from "@/utils/desktop";
 
 // Keep the screen awake for the duration of a web session.
 //
@@ -13,10 +14,19 @@ import { isNative } from "@/utils/androidGong";
 //
 // This is web-only. Native has its own out-of-process gong path and must not
 // hold a wake lock (it deliberately lets the screen sleep).
+//
+// Desktop (Tauri) is different again: it keeps the *computer* awake for the
+// session via a Windows power request and lets the screen turn off. Audio in
+// the desktop app keeps playing with the screen off or the window hidden, so a
+// screen lock would only keep the display on for nothing.
 export function useWakeLock() {
   const lockRef = useRef<WakeLockSentinel | null>(null);
 
   const acquire = useCallback(async () => {
+    if (isDesktop()) {
+      setDesktopKeepAwake(true);
+      return;
+    }
     // Absent on older iOS (< 16.4): no-op, app behaves exactly as before.
     if (!("wakeLock" in navigator)) return;
     if (lockRef.current !== null) return; // already held
@@ -34,6 +44,10 @@ export function useWakeLock() {
   }, []);
 
   const release = useCallback(async () => {
+    if (isDesktop()) {
+      setDesktopKeepAwake(false);
+      return;
+    }
     const lock = lockRef.current;
     lockRef.current = null;
     try {
@@ -52,8 +66,11 @@ export function useWakeLock() {
   // but this visibility handler fires whenever isPlaying is true — which it is
   // during a native session too — so without this guard a stray visibility flip
   // would acquire the lock and pin the screen on for the whole native session.
+  //
+  // Desktop doesn't need this either: its power request isn't dropped when the
+  // window is hidden or minimized.
   useEffect(() => {
-    if (isNative()) return;
+    if (isNative() || isDesktop()) return;
     const onVisibilityChange = () => {
       if (
         document.visibilityState === "visible" &&
