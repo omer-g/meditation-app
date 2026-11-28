@@ -4,7 +4,7 @@ Guidance for working in this repo. Scope note: **Android native is where the com
 
 ## What this app is
 
-A deliberately minimal meditation timer: one button, no settings. Pick a duration, tap, a gong sounds at the end. Durations are `[5, 10, 20, 30]` minutes (`src/stores/store.ts`). Do not add UI complexity.
+A deliberately minimal meditation timer: one button, no settings. Pick a duration, tap, a gong sounds at the end. Durations are `[5, 10, 20, 30, 45]` minutes (`src/stores/store.ts`). Do not add UI complexity.
 
 Stack: React 19 + Vite + Mantine + Zustand, wrapped in Capacitor 7 for Android.
 
