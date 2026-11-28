@@ -3,13 +3,9 @@ import { Preferences } from "@capacitor/preferences";
 import { useAppStore } from "@/stores/store";
 import { isDesktop } from "@/utils/desktop";
 
-// Durations wrap into rows of up to three (5 10 20 / 30 45): one row of five
-// was wider than the play button and read as a long strip on the phone.
-// The desktop window is short (356px minimum) but the phone has height to
-// spare, so desktop keeps one row of smaller square tiles instead (gap in
-// style.css under html.desktop).
-const ROW_SIZE = isDesktop() ? Infinity : 3;
-const BUTTON_WIDTH = isDesktop() ? 36 : 52;
+// The desktop window is narrow (320px minimum), so its tiles are smaller
+// squares with tighter gaps (html.desktop .duration in style.css).
+const BUTTON_WIDTH = isDesktop() ? 36 : 44;
 
 export const DurationSelect = () => {
   const durations = useAppStore((s) => s.durations);
@@ -23,11 +19,6 @@ export const DurationSelect = () => {
     Preferences.set({ key: "last-duration", value: minutes.toString() })
   }
 
-  const rows: number[][] = [];
-  for (let i = 0; i < durations.length; i += ROW_SIZE) {
-    rows.push(durations.slice(i, i + ROW_SIZE));
-  }
-
   // Opacity gives the fade, but a transparent element is still clickable, so a
   // stray click mid-session silently changed the saved duration. visibility
   // takes the hidden buttons out of play (no clicks, cursor or focus) while
@@ -38,22 +29,20 @@ export const DurationSelect = () => {
     opacity: isPlaying ? 0 : 1,
     visibility: isPlaying ? "hidden" : "visible",
   }}>
-    {rows.map((row) => (
-      <div className="duration-row" key={row[0]}>
-        {row.map((minutes) => (
-          <Button
-            key={minutes}
-            variant={duration === minutes ? "filled" : "light"}
-            // Equal widths keep the two rows aligned ("5" is otherwise narrower).
-            w={BUTTON_WIDTH}
-            px={0}
-            onClick={() => handleDuration(minutes)}
-            aria-label={`${minutes} minutes`}
-          >
-            {minutes}
-          </Button>
-        ))}
-      </div>
+    {durations.map((minutes) => (
+      <Button
+        key={minutes}
+        variant={duration === minutes ? "filled" : "light"}
+        // Equal, narrower buttons: with 45 added, content-sized buttons made
+        // the row a long strip (about 300px). 44px + 8px gaps keeps it near
+        // the old four-button width while staying easy to tap.
+        w={BUTTON_WIDTH}
+        px={0}
+        onClick={() => handleDuration(minutes)}
+        aria-label={`${minutes} minutes`}
+      >
+        {minutes}
+      </Button>
     ))}
   </div>;
 }
