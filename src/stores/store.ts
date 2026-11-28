@@ -40,7 +40,7 @@ let pauseTimeout: ReturnType<typeof setTimeout> | null = null;
 let progressInterval: ReturnType<typeof setInterval> | null = null;
 
 export const useAppStore = create<TimerState>((set, get) => {
-  const durations = [5, 10, 20, 30];
+  const durations = [5, 10, 20, 30, 45];
 
   return {
     durations,
