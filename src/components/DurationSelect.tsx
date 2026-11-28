@@ -16,8 +16,15 @@ export const DurationSelect = () => {
     Preferences.set({ key: "last-duration", value: minutes.toString() })
   }
 
+  // Opacity gives the fade, but a transparent element is still clickable, so a
+  // stray click mid-session silently changed the saved duration. visibility
+  // takes the hidden buttons out of play (no clicks, cursor or focus) while
+  // keeping their space so the play button never moves. The 1s transition on
+  // .duration (style.css) flips visibility at the end of a fade-out and at the
+  // start of a fade-in, so the fade itself is unchanged.
   return <div className="duration" style={{
     opacity: isPlaying ? 0 : 1,
+    visibility: isPlaying ? "hidden" : "visible",
   }}>
     {durations.map((minutes) => (
       <Button
