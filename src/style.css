@@ -7,15 +7,8 @@ body {
 
 .duration {
     display: inline-flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 10px;
+    gap: 8px;
     transition-duration: 1s;
-}
-
-.duration-row {
-    display: flex;
-    gap: 10px;
 }
 
 .play {
