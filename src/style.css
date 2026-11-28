@@ -25,6 +25,67 @@ body {
     transform: none;
 }
 
+/* Desktop window background. The Tauri window itself is transparent, so the
+   page paints its own background (the inline #242424 on <body> in index.html
+   is overridden here). Normally it's solid; with "Transparent" on it fades to
+   a faint background and faded content, and turns solid again on hover. */
+html.desktop {
+    background: transparent !important;
+}
+
+html.desktop body {
+    --window-bg-alpha: 1;
+    background: rgb(36 36 36 / var(--window-bg-alpha)) !important;
+    transition: background 0.2s;
+}
+
+html.desktop #root {
+    transition: opacity 0.2s;
+}
+
+html.desktop.see-through:not(:hover) body {
+    --window-bg-alpha: 0.15;
+}
+
+html.desktop.see-through:not(:hover) #root {
+    opacity: 0.75;
+}
+
+/* Desktop (frameless Tauri window) controls: top-right, revealed only while
+   the pointer is over the controls' own corner. Transparent but still
+   hoverable when hidden, which is what lets the hover reveal them. */
+.window-controls {
+    position: fixed;
+    top: 0;
+    right: 0;
+    display: flex;
+    opacity: 0;
+    transition: opacity 0.2s;
+    z-index: 100;
+}
+
+.window-controls:hover {
+    opacity: 1;
+}
+
+.window-controls button {
+    width: 40px;
+    height: 30px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: none;
+    background: transparent;
+    color: var(--mantine-color-dark-1);
+    font-size: 14px;
+    cursor: default;
+}
+
+.window-controls button:hover {
+    background: var(--mantine-color-dark-5);
+    color: var(--mantine-color-white);
+}
+
 /* Teal list markers (bullets and ordered-list numbers). Set on ::marker via a
    real stylesheet rule — Mantine's `styles` prop is inline and can't target
    pseudo-elements, so the color has to live here. */
