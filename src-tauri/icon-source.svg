@@ -1,0 +1,5 @@
+<svg width="1024" height="1024" viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg">
+  <!-- Matches the Android launcher icon: dark rounded square, teal circle. -->
+  <rect x="48" y="48" width="928" height="928" rx="150" fill="#242424"/>
+  <circle cx="512" cy="512" r="320" fill="#0c8599"/>
+</svg>

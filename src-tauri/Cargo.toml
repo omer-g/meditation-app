@@ -1,0 +1,16 @@
+[package]
+name = "meditation-gong"
+version = "0.0.0" # real version comes from ../package.json via tauri.conf.json
+description = "Meditation Gong desktop app"
+edition = "2024"
+rust-version = "1.90"
+
+[lib]
+name = "meditation_gong_lib"
+crate-type = ["rlib"] # desktop only; cdylib hits a GNU "export ordinal too large" link error
+
+[build-dependencies]
+tauri-build = { version = "2.7.6", features = [] }
+
+[dependencies]
+tauri = { version = "2.12.7", features = [] }
