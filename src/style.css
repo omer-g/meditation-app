@@ -18,6 +18,10 @@ body {
     gap: 10px;
 }
 
+html.desktop .duration-row {
+    gap: 6px;
+}
+
 .play {
     opacity: 1;
     transition-duration: 1s;

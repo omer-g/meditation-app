@@ -1,10 +1,15 @@
 import { Button } from "@mantine/core";
 import { Preferences } from "@capacitor/preferences";
 import { useAppStore } from "@/stores/store";
+import { isDesktop } from "@/utils/desktop";
 
 // Durations wrap into rows of up to three (5 10 20 / 30 45): one row of five
 // was wider than the play button and read as a long strip on the phone.
-const ROW_SIZE = 3;
+// The desktop window is short (356px minimum) but the phone has height to
+// spare, so desktop keeps one row of smaller square tiles instead (gap in
+// style.css under html.desktop).
+const ROW_SIZE = isDesktop() ? Infinity : 3;
+const BUTTON_WIDTH = isDesktop() ? 36 : 52;
 
 export const DurationSelect = () => {
   const durations = useAppStore((s) => s.durations);
@@ -40,7 +45,7 @@ export const DurationSelect = () => {
             key={minutes}
             variant={duration === minutes ? "filled" : "light"}
             // Equal widths keep the two rows aligned ("5" is otherwise narrower).
-            w={52}
+            w={BUTTON_WIDTH}
             px={0}
             onClick={() => handleDuration(minutes)}
             aria-label={`${minutes} minutes`}
