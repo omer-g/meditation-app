@@ -43,6 +43,6 @@ The code is published under MIT license.
 
 The gong audio files used in this app are from [Sage Meditation](https://www.sagemeditation.com/free-online-meditation-gong-timer/) and used with permission. They are **not** covered by the MIT license.
 
-## Screenshot
+## Screenshots
 
-<img src="public/images/screenshot.jpg" alt="Meditation Gong app screen" width="200">
+<img src="public/images/screenshot.jpg" alt="Meditation Gong phone app" width="200">&nbsp;&nbsp;<img src="public/images/screenshot-desktop.png" alt="Meditation Gong desktop app window" width="155">

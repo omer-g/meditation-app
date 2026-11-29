@@ -1,4 +1,4 @@
-import { Container, Stack, Title, Text, Anchor, List, Image } from '@mantine/core';
+import { Container, Stack, Group, Title, Text, Anchor, List, Image } from '@mantine/core';
 import type { ReactNode } from 'react';
 import { AccentList } from '@/website/components/AccentedList';
 
@@ -11,6 +11,8 @@ const InstallSteps = ({ children }: { children: ReactNode }) => (
     {children}
   </List>
 );
+
+const screenshotStyle = { border: '1px solid rgba(255, 255, 255, 0.12)' };
 
 export default function Website() {
   return (
@@ -81,14 +83,23 @@ export default function Website() {
           The gong audio files used in this app are from <Anchor href="https://www.sagemeditation.com/free-online-meditation-gong-timer/" target="_blank" rel="noopener noreferrer">Sage Meditation</Anchor> and
           used with permission. They are <b>not</b> covered by the MIT license.
         </Text>
-        <Title order={5} mt="md">Screenshot</Title>
-        <Image
-          src="./images/screenshot.jpg"
-          w={200}
-          radius="sm"
-          alt="Meditation Gong app screen"
-          style={{ alignSelf: 'flex-start', border: '1px solid rgba(255, 255, 255, 0.12)' }}
-        />
+        <Title order={5} mt="md">Screenshots</Title>
+        <Group gap="md" align="flex-start">
+          <Image
+            src="./images/screenshot.jpg"
+            w={200}
+            radius="sm"
+            alt="Meditation Gong phone app"
+            style={screenshotStyle}
+          />
+          <Image
+            src="./images/screenshot-desktop.png"
+            w={155}
+            radius="sm"
+            alt="Meditation Gong desktop app window"
+            style={screenshotStyle}
+          />
+        </Group>
       </Stack>
     </Container>
   );
