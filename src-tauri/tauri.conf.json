@@ -22,7 +22,9 @@
         "decorations": false,
         "shadow": true,
         "center": true,
-        "transparent": true
+        "transparent": true,
+        "visible": false,
+        "backgroundColor": "#242424"
       }
     ],
     "security": {

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { Menu } from "@tauri-apps/api/menu";
 import {
   VscChromeClose,
@@ -62,11 +63,22 @@ export function WindowChrome() {
     };
   }, []);
 
-  // Restore remembered window options at launch.
+  // Restore remembered window options at launch, then reveal the window.
+  //
+  // The window starts hidden with a dark background (tauri.conf.json) so it
+  // never flashes the webview's default white: it appears only once the app
+  // has rendered. The dark background then goes back to transparent, because
+  // the page paints its own background and Transparent mode needs to see
+  // through the window. If this never runs, lib.rs shows the window anyway.
   useEffect(() => {
     document.documentElement.classList.add("desktop");
     if (loadAlwaysOnTop()) getCurrentWindow().setAlwaysOnTop(true);
     if (loadSeeThrough()) applySeeThrough(true);
+    const win = getCurrentWebviewWindow();
+    win
+      .show()
+      .then(() => win.setBackgroundColor([0, 0, 0, 0]))
+      .catch(() => {});
   }, []);
 
   // Right-click menu. Replaces the webview's default menu (Reload, Inspect…)
