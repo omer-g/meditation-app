@@ -25,15 +25,15 @@ const loadAlwaysOnTop = () => localStorage.getItem(ALWAYS_ON_TOP_KEY) === "true"
 
 // "Transparent": the window is see-through (faint background, faded content)
 // in every state, and turns solid while the pointer is over it. The look lives
-// in style.css under html.see-through; the shadow is turned off so a nearly
-// invisible window doesn't leave a shadowed rectangle behind.
+// in style.css under html.see-through. The window shadow deliberately stays
+// on: on Windows, turning it off also removes the invisible frame border and
+// the rounded corners, so the window visibly changes size and shape.
 const SEE_THROUGH_KEY = "desktop-see-through";
 
 const loadSeeThrough = () => localStorage.getItem(SEE_THROUGH_KEY) === "true";
 
 const applySeeThrough = (on: boolean) => {
   document.documentElement.classList.toggle("see-through", on);
-  getCurrentWindow().setShadow(!on);
 };
 
 // Pointer travel before a press on the background becomes a window drag.
