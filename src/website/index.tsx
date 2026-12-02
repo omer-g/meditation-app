@@ -1,4 +1,4 @@
-import { Container, Stack, Group, Title, Text, Anchor, List, Image } from '@mantine/core';
+import { Container, Stack, Title, Text, Anchor, List, Image } from '@mantine/core';
 import type { ReactNode } from 'react';
 import { AccentList } from '@/website/components/AccentedList';
 
@@ -11,8 +11,6 @@ const InstallSteps = ({ children }: { children: ReactNode }) => (
     {children}
   </List>
 );
-
-const screenshotStyle = { border: '1px solid rgba(255, 255, 255, 0.12)' };
 
 export default function Website() {
   return (
@@ -27,7 +25,7 @@ export default function Website() {
           meditation.
         </Text>
         <Text>
-          The app is available as a native Android <Anchor href='https://github.com/omer-g/meditation-app/releases/latest'>phone app</Anchor> (recommended),
+          The app is available as a native Android <Anchor href='https://github.com/omer-g/meditation-app/releases/latest'>phone app</Anchor>,
           a Windows <Anchor href='https://github.com/omer-g/meditation-app/releases/latest'>desktop app</Anchor>, and
           a <Anchor href='https://meditation-gong.onrender.com/' target='_blank' rel="noopener noreferrer">web app</Anchor>. The
           phone and desktop apps are fully offline and can be used without internet or in airplane mode.
@@ -44,16 +42,7 @@ export default function Website() {
             Clicking anywhere outside the button toggles a progress bar
           </List.Item>
           <List.Item>
-            On the phone app, the end gong plays reliably even with screen off
-          </List.Item>
-          <List.Item>
             On the web app, keep the app foregrounded to ensure the end gong plays
-          </List.Item>
-          <List.Item>
-            On the desktop app, the computer stays awake during a session (the screen can still turn off)
-          </List.Item>
-          <List.Item>
-            On the desktop app, right-click for options such as Always on top; double-click the background for fullscreen
           </List.Item>
         </AccentList>
         <Title order={5} mt="md">Install</Title>
@@ -83,23 +72,14 @@ export default function Website() {
           The gong audio files used in this app are from <Anchor href="https://www.sagemeditation.com/free-online-meditation-gong-timer/" target="_blank" rel="noopener noreferrer">Sage Meditation</Anchor> and
           used with permission. They are <b>not</b> covered by the MIT license.
         </Text>
-        <Title order={5} mt="md">Screenshots</Title>
-        <Group gap="md" align="flex-start">
-          <Image
-            src="./images/screenshot.jpg"
-            w={200}
-            radius="sm"
-            alt="Meditation Gong phone app"
-            style={screenshotStyle}
-          />
-          <Image
-            src="./images/screenshot-desktop.png"
-            w={155}
-            radius="sm"
-            alt="Meditation Gong desktop app window"
-            style={screenshotStyle}
-          />
-        </Group>
+        <Title order={5} mt="md">Screenshot</Title>
+        <Image
+          src="./images/screenshot-desktop.png"
+          w={200}
+          radius="sm"
+          alt="Meditation Gong app window"
+          style={{ alignSelf: 'flex-start', border: '1px solid rgba(255, 255, 255, 0.12)' }}
+        />
       </Stack>
     </Container>
   );
