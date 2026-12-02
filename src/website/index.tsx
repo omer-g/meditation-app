@@ -60,7 +60,7 @@ export default function Website() {
           <List.Item>
             On a Windows PC, open the <Anchor href='https://github.com/omer-g/meditation-app/releases/latest'>latest release</Anchor> and download the <code>Setup.exe</code> file
           </List.Item>
-          <List.Item>Run it. If Windows warns that it doesn't recognize the app, click <b>More info</b>, then <b>Run anyway</b></List.Item>
+          <List.Item>Run it. If Windows shows a warning, click <b>More info</b>, then <b>Run anyway</b></List.Item>
           <List.Item>Open <b>Meditation Gong</b> from the Start menu</List.Item>
         </InstallSteps>
         <Title order={5} mt="md">Code</Title>

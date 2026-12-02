@@ -29,7 +29,7 @@ The phone and desktop apps are fully offline and can be used without internet or
 ### Windows
 
 1. On a Windows PC, open the [latest release](https://github.com/omer-g/meditation-app/releases/latest) and download the `Setup.exe` file.
-2. Run it. If Windows warns that it doesn't recognize the app, click **More info**, then **Run anyway**.
+2. Run it. If Windows shows a warning, click **More info**, then **Run anyway**.
 3. Open **Meditation Gong** from the Start menu.
 
 ## Code
