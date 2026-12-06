@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { getCurrentWindow } from "@tauri-apps/api/window";
+import { currentMonitor, getCurrentWindow, PhysicalSize } from "@tauri-apps/api/window";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { Menu } from "@tauri-apps/api/menu";
 import {
@@ -54,7 +54,34 @@ const FOCUS_CLICK_WINDOW_MS = 500;
 // leave the mouse, it goes once the gong has finished.
 const CURSOR_IDLE_MS = 25000;
 
-const isInteractive =(target: EventTarget | null) =>
+// Enter or leave fullscreen. Every way in or out (button, menu, double-click,
+// Esc) goes through here.
+//
+// A window that covers the whole monitor is treated by Windows as fullscreen,
+// and then an auto-hidden taskbar no longer appears when the mouse reaches
+// the bottom edge (other apps, e.g. VS Code, still allow it). So once in
+// fullscreen the window is made 1 physical pixel shorter: the screen's last
+// row stays uncovered, which is where the taskbar watches for the mouse. A
+// 1px strip at the bottom is not noticeable.
+//
+// Tauri applies its own full-size resize slightly after setFullscreen returns,
+// and that would undo the shrink, so wait until the window has reached the
+// full monitor size before shrinking it.
+const setFullscreen = async (on: boolean) => {
+  const win = getCurrentWindow();
+  await win.setFullscreen(on);
+  if (!on) return;
+  const monitor = await currentMonitor();
+  if (!monitor) return;
+  const { width, height } = monitor.size;
+  for (let i = 0; i < 20; i++) {
+    if ((await win.outerSize()).height >= height) break;
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  await win.setSize(new PhysicalSize(width, height - 1));
+};
+
+const isInteractive = (target: EventTarget | null) =>
   target instanceof Element &&
   target.closest("button, a, input, select, textarea, [role='button']") !== null;
 
@@ -168,7 +195,7 @@ export function WindowChrome() {
           {
             text: "Fullscreen",
             checked: fullscreen,
-            action: withClear(() => win.setFullscreen(!fullscreen)),
+            action: withClear(() => setFullscreen(!fullscreen)),
           },
           { item: "Separator" },
           { text: "Close", action: withClear(() => win.close()) },
@@ -198,7 +225,7 @@ export function WindowChrome() {
     let pressAt: { x: number; y: number } | null = null;
 
     const toggleFullscreen = async () => {
-      await win.setFullscreen(!(await win.isFullscreen()));
+      await setFullscreen(!(await win.isFullscreen()));
     };
 
     const onMouseDown = (e: MouseEvent) => {
@@ -229,7 +256,7 @@ export function WindowChrome() {
 
     const onKeyDown = async (e: KeyboardEvent) => {
       if (e.key === "Escape" && (await win.isFullscreen())) {
-        win.setFullscreen(false);
+        setFullscreen(false);
       }
     };
 
@@ -302,7 +329,7 @@ export function WindowChrome() {
       </button>
       <button
         aria-label={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
-        onClick={() => win.setFullscreen(!isFullscreen)}
+        onClick={() => setFullscreen(!isFullscreen)}
       >
         {isFullscreen ? <VscChromeRestore /> : <VscChromeMaximize />}
       </button>
