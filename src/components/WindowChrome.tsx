@@ -9,6 +9,8 @@ import {
   VscChromeRestore,
 } from "react-icons/vsc";
 
+import { useAppStore } from "@/stores/store";
+
 // Desktop-only window chrome for the frameless Tauri window:
 // - minimize / fullscreen / close buttons, top-right, shown only on hover
 // - drag anywhere on the background to move the window
@@ -45,7 +47,14 @@ const DRAG_THRESHOLD_PX = 4;
 // "the click that focused it" and is ignored.
 const FOCUS_CLICK_WINDOW_MS = 500;
 
-const isInteractive = (target: EventTarget | null) =>
+// How long the mouse must sit still during a session before the cursor hides.
+// Deliberately long: the cursor should simply be gone by the time you've
+// settled into the sit, not visibly vanish while you're still looking. Set to
+// a little after the opening gong fades out (~22s), so if you press play and
+// leave the mouse, it goes once the gong has finished.
+const CURSOR_IDLE_MS = 25000;
+
+const isInteractive =(target: EventTarget | null) =>
   target instanceof Element &&
   target.closest("button, a, input, select, textarea, [role='button']") !== null;
 
@@ -233,6 +242,52 @@ export function WindowChrome() {
       document.removeEventListener("mousemove", onMouseMove);
       document.removeEventListener("mouseup", onMouseUp);
       document.removeEventListener("keydown", onKeyDown);
+    };
+  }, []);
+
+  // Hide an idle cursor during a session. While a session runs, the cursor
+  // hides after CURSOR_IDLE_MS without mouse movement, and any movement brings
+  // it back. The hiding is CSS on this page, so it only applies while the
+  // cursor is over the window: anywhere else Windows shows it as usual. When
+  // the session ends (including the gong tail) it is always shown again.
+  useEffect(() => {
+    const root = document.documentElement;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let last: { x: number; y: number } | null = null;
+
+    const show = () => {
+      clearTimeout(timer);
+      root.classList.remove("cursor-idle");
+    };
+    const restart = () => {
+      show();
+      timer = setTimeout(() => root.classList.add("cursor-idle"), CURSOR_IDLE_MS);
+    };
+
+    // Count only real movement: the browser can send a mousemove without the
+    // mouse having moved, which would otherwise keep the cursor showing.
+    const onMouseMove = (e: MouseEvent) => {
+      if (last && last.x === e.screenX && last.y === e.screenY) return;
+      last = { x: e.screenX, y: e.screenY };
+      if (useAppStore.getState().isPlaying) restart();
+    };
+    const onMouseDown = () => {
+      if (useAppStore.getState().isPlaying) restart();
+    };
+
+    const apply = (playing: boolean) => (playing ? restart() : show());
+    apply(useAppStore.getState().isPlaying);
+    const unsubscribe = useAppStore.subscribe((s, prev) => {
+      if (s.isPlaying !== prev.isPlaying) apply(s.isPlaying);
+    });
+
+    document.addEventListener("mousemove", onMouseMove);
+    document.addEventListener("mousedown", onMouseDown);
+    return () => {
+      unsubscribe();
+      show();
+      document.removeEventListener("mousemove", onMouseMove);
+      document.removeEventListener("mousedown", onMouseDown);
     };
   }, []);
 

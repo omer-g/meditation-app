@@ -95,6 +95,13 @@ html.desktop.see-through:not(:hover) #root {
     color: var(--mantine-color-white);
 }
 
+/* Idle cursor during a desktop session (see WindowChrome). !important and *
+   so buttons and other elements with their own cursor hide it too. */
+html.desktop.cursor-idle,
+html.desktop.cursor-idle * {
+    cursor: none !important;
+}
+
 /* Teal list markers (bullets and ordered-list numbers). Set on ::marker via a
    real stylesheet rule — Mantine's `styles` prop is inline and can't target
    pseudo-elements, so the color has to live here. */
